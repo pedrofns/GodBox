@@ -77,6 +77,7 @@ namespace WorldfallAIChat
             Vector2 m = Input.mousePosition;
             m.y = Screen.height - m.y; // IMGUI coordinates
             if (GodFaithWindow.IsOpen && GodFaithWindow.ScreenRect.Contains(m)) { __result = true; return; }   // v0.7.9 religion window
+            if (HelpWindow.IsOpen && HelpWindow.ScreenRect.Contains(m)) { __result = true; return; }   // v0.8.3 help window
             if (!ChatWindow.IsOpen || !ChatWindow.Visible) return;
             if (ChatWindow.ScreenRect.Contains(m)) __result = true;
         }

@@ -821,11 +821,11 @@ namespace WorldfallAIChat
             else
             {
                 sb.Append("GAME ACTION: ").Append(r.En).Append(" (").Append(r.Id).Append("); RESULT: ").Append(outcome);
-                if (!string.IsNullOrEmpty(r.Reason)) sb.Append(" (reason: ").Append(r.Reason).Append(")");
+                if (!string.IsNullOrEmpty(r.Reason)) sb.Append(" (reason: ").Append(SafetyRules084.ResultTextEn(r.Reason)).Append(")");   // v0.8.4 (item 11)
             }
             sb.Append('\n');
             if (r.Picked.Count > 0) sb.Append(pt ? "Opções escolhidas no Worldfall: " : "Worldfall options picked: ").Append(string.Join(" > ", r.Picked)).Append('\n');
-            if (r.Changes.Count > 0) sb.Append(pt ? "Mudanças reais: " : "Real changes: ").Append(string.Join("; ", r.Changes.Select(c => pt ? SafetyRules.CleanResultText(c) : c))).Append('\n');   // v0.8.1 (B11): no seconds/tiles
+            if (r.Changes.Count > 0) sb.Append(pt ? "Mudanças reais: " : "Real changes: ").Append(string.Join("; ", r.Changes.Select(c => pt ? SafetyRules.CleanResultText(c) : SafetyRules084.ResultTextEn(c)))).Append('\n');   // v0.8.1 (B11): no seconds/tiles
             if (r.Toasts.Count > 0) sb.Append(pt ? "Avisos do jogo: " : "Game notices: ").Append(string.Join(" | ", r.Toasts.Take(4))).Append('\n');
             if (r.NpcLines.Count > 0) sb.Append(pt ? "Reação do personagem no Worldfall (em inglês, use o sentido): " : "Character's reaction in Worldfall: ")
                 .Append(Clip(string.Join(" / ", r.NpcLines), 400)).Append('\n');

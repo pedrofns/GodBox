@@ -62,11 +62,8 @@ namespace WorldfallAIChat
                     });
                 }
                 SetTexts();
-                foreach (var lang in new[] { "en", "pt" })
-                {
-                    LM.Add(lang, "tab_worldfall_ai_chat", "GodBox");
-                    LM.Add(lang, "tab_worldfall_ai_chat_description", lang == "pt" ? "GodBox: seus poderes de Deus dentro do mundo (integrado ao Worldfall)" : "GodBox: your god powers inside the world (Worldfall integration)");
-                }
+                GbLang.AddLocale("tab_worldfall_ai_chat", "GodBox", "GodBox");   // v0.8.4 (multilanguage): every translated language
+                GbLang.AddLocale("tab_worldfall_ai_chat_description", "GodBox: seus poderes de Deus dentro do mundo (integrado ao Worldfall)", "GodBox: your god powers inside the world (Worldfall integration)");
                 LM.ApplyLocale();
 
                 // icons are the game's own sprites, loaded at runtime (nothing copied into the mod).
@@ -92,6 +89,8 @@ namespace WorldfallAIChat
                 NeoModLoader.General.UI.Tab.PowersTabExtension.AddPowerButton(Tab, "avatar", btn);
                 NeoModLoader.General.UI.Tab.PowersTabExtension.UpdateLayout(Tab);
                 try { GodFaith.AddButton(Tab); } catch (Exception e) { Main.LogWarning("[GodBox] Religião de Deus button not added: " + e.Message); }
+                try { Prayers.AddToggleButton(Tab); } catch (Exception e) { Main.LogWarning("[GodBox] hear-prayers toggle not added: " + e.Message); }   // v0.8.4 (item 7)
+                try { HelpWindow.AddButton(Tab); } catch (Exception e) { Main.LogWarning("[GodBox] Help (?) button not added: " + e.Message); }   // v0.8.3 (item 5)
                 NeoModLoader.General.UI.Tab.PowersTabExtension.UpdateLayout(Tab);
                 _registered = true;
                 Main.LogInfo("[GodBox] Avatar de Deus button added to the GodBox tab (God is always divine).");
@@ -102,10 +101,8 @@ namespace WorldfallAIChat
         /// <summary>Button name/tooltip.</summary>
         static void SetTexts()
         {
-            LM.Add("en", PowerId, "Avatar of God");
-            LM.Add("en", PowerId + "_description", "Walk among your creatures in person: an angel of light (Light Orb body) you control, with all spells.");
-            LM.Add("pt", PowerId, "Avatar de Deus");
-            LM.Add("pt", PowerId + "_description", "Caminhe entre suas criaturas em pessoa: um anjo de luz (corpo de Orbe de Luz) controlado por você, com todas as magias.");
+            GbLang.AddLocale(PowerId, "Avatar de Deus", "Avatar of God");   // v0.8.3: "br" too; v0.8.4: every translated language
+            GbLang.AddLocale(PowerId + "_description", "Caminhe entre suas criaturas em pessoa: um anjo de luz (corpo de Orbe de Luz) controlado por você, com todas as magias.", "Walk among your creatures in person: an angel of light (Light Orb body) you control, with all spells.");
         }
 
         static string IconWhat = "?";
@@ -151,14 +148,14 @@ namespace WorldfallAIChat
                 if (tile == null) return false;
                 if (!WorldfallBridge.Present)
                 {   // v0.7.9: without Worldfall there is no first person, so no Avatar (God-voice mode only)
-                    ChatWindow.Toast("O " + label + " precisa do Worldfall (primeira pessoa). Sem ele, o GodBox funciona só como voz de Deus.");
+                    ChatWindow.Toast(GbLang.F("O {0} precisa do Worldfall (primeira pessoa). Sem ele, o GodBox funciona só como voz de Deus.", "The {0} needs Worldfall (first person). Without it, GodBox works only as God's voice.", label));
                     Main.LogInfo("[GodBox] Avatar not spawned: Worldfall is not installed.");
                     return true;
                 }
                 if (Alive(Current)) End("replaced by a new Avatar", false);   // only one Avatar at a time
                 const string assetId = "angle";
                 var asset = AssetManager.actor_library.get(assetId);
-                if (asset == null) { ChatWindow.Toast("O jogo não tem a criatura \"" + assetId + "\"."); Main.LogWarning("[GodBox] actor asset " + assetId + " missing."); return false; }
+                if (asset == null) { ChatWindow.Toast(GbLang.T("O jogo não tem a criatura \"", "The game has no creature \"") + assetId + "\"."); Main.LogWarning("[GodBox] actor asset " + assetId + " missing."); return false; }
                 Subspecies sub = null;
                 try
                 {
@@ -176,7 +173,7 @@ namespace WorldfallAIChat
                 }
                 catch (Exception e) { Main.LogWarning("[GodBox] Avatar subspecies: " + e.Message); }
                 var a = World.world.units.spawnNewUnit(assetId, tile, true, true, 3f, sub, false, true);
-                if (a == null) { ChatWindow.Toast("O Avatar não pôde descer aqui."); return false; }
+                if (a == null) { ChatWindow.Toast(GbLang.T("O Avatar não pôde descer aqui.", "The Avatar could not descend here.")); return false; }
                 try { a.clearSprites(); } catch { }
                 try { a.data.addFlag(Flag); } catch { }
                 try { a.setName(PromptBuilder.LanguagePortuguese(Main.Cfg) ? label : "Avatar of God"); } catch { }
@@ -259,7 +256,7 @@ namespace WorldfallAIChat
                 if (city != null) Rumors.Add(city, pt ? "Deus caminhou entre nós e voltou aos céus." : "God walked among us and went back to the heavens.");
             }
             catch { }
-            try { ChatWindow.Toast(pt ? "O Avatar de Deus voltou aos céus." : "The Avatar of God went back to the heavens."); } catch { }
+            try { ChatWindow.Toast(GbLang.T("O Avatar de Deus voltou aos céus.", "The Avatar of God went back to the heavens.")); } catch { }
         }
 
         static void Forget() { Current = null; Id = -1; _controlled = false; _fpSeen = false; _fpOffSince = _lostSince = -1f; }

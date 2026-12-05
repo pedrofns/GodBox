@@ -127,9 +127,24 @@ namespace WorldfallAIChat
         public static bool KnowsGod(Actor listener)
         {
             if (listener == null) return false;
-            if (IsAdherent(listener)) return true;
-            try { if (Alignment.IsHoly(listener) || Alignment.IsMalefic(listener)) return true; } catch { }   // holy beings serve him; malefic ones know and hate him
+            if (IsAdherent(listener)) return true;   // converted to God's religion
+            // v0.8.4 (item 6): a being recognises God only if God revealed himself to it or it converted (holy/malefic alone no longer count)
+            try { var m = MemoryStore.Get(listener); if (m != null && m.GodRevealed) return true; } catch { }
             return NameFor(listener) != null;
+        }
+
+        /// <summary>v0.8.4 (item 6): God revealed himself to this being (said his name, or "eu sou teu Deus").</summary>
+        public static void MarkRevealed(Actor listener, UnitMemory mem = null)
+        {
+            try
+            {
+                if (listener == null) return;
+                mem ??= MemoryStore.Get(listener);
+                if (mem == null || mem.GodRevealed) return;
+                mem.GodRevealed = true; mem.GodRevealedYear = Main.CurrentYear(); MemoryStore.Save(mem);
+                Main.LogInfo("[GodBox] God revealed himself to " + SafeName(listener) + " (now recognises God).");
+            }
+            catch { }
         }
 
         /// <summary>Chat/prompt label of the god voice: "X (voz do céu)".</summary>
@@ -210,6 +225,7 @@ namespace WorldfallAIChat
             if (name == null) return null;
             bool malefic = GodForm.Hostile(listener);
             int year = Main.CurrentYear();
+            MarkRevealed(listener, mem);   // v0.8.4 (item 6)
             Religion r = null; try { if (IsAdherent(listener)) r = listener.religion; } catch { }   // v0.8.2 (A): only God's own religion takes the name
             Religion other = null; try { if (r == null && listener.hasReligion()) other = listener.religion; } catch { }
             if (!Ok(r))
@@ -218,7 +234,7 @@ namespace WorldfallAIChat
                 string oldP = mem?.GodName;
                 if (mem != null) { mem.GodNameOld = oldP; mem.GodName = name; mem.GodNameYear = year; MemoryStore.Save(mem); }
                 Main.LogInfo("[GodBox] ACTION set_god_name: " + SafeName(listener) + (Ok(other) ? " follows " + RelName(other) + " (not God's religion)" : " has no religion") + "; the name " + name + " is kept only in its memory" + (malefic ? " (malefic: mocks it)" : "") + ".");
-                try { ChatWindow.Toast(SafeName(listener) + " ouviu Deus dizer que se chama " + name + " (só ele lembra).", 6f); } catch { }
+                try { ChatWindow.Toast(SafeName(listener) + GbLang.F(" ouviu Deus dizer que se chama {0} (só ele lembra).", " heard God say his name is {0} (only this one remembers).", name), 6f); } catch { }
                 string otherGod = Ok(other) ? KnownTraditional(other) : null;
                 return pt ? "RESULTADO DO JOGO (set_god_name): quem fala com você se REVELOU: é Deus, e quer ser chamado de " + name + ". " +
                             (Ok(other) ? "Você segue " + RelName(other) + (otherGod != null ? " (cujo deus é " + otherGod + ", OUTRO deus)" : "") + ", que NÃO é a religião dele: sua fé não muda de nome; só VOCÊ sabe disso." : "Você NÃO tem religião, então nenhuma fé adota o nome; só VOCÊ lembra dele.") +
@@ -233,7 +249,7 @@ namespace WorldfallAIChat
             try { var tpl = GodFaith.Current(); if (tpl != null) { tpl.GodName = name; GodFaith.Save(tpl); } } catch { }   // v0.8.2: God's name lives in the template too
             string full = Full(g);
             Main.LogInfo("[GodBox] ACTION set_god_name: religion " + RelName(r) + " now calls its god " + full + " (antigo nome: " + (old ?? "-") + "), revealed to " + SafeName(listener) + (malefic ? " (malefic listener: mocks it)" : ""));
-            try { ChatWindow.Toast("O deus de " + RelName(r) + " revelou seu nome: " + full + (old != null && old != name ? " (antes " + old + ")" : ""), 8f); } catch { }
+            try { ChatWindow.Toast(GbLang.T("O deus de ", "The god of ") + RelName(r) + GbLang.T(" revelou seu nome: ", " revealed his name: ") + full + (old != null && old != name ? GbLang.T(" (antes ", " (was ") + old + ")" : ""), 8f); } catch { }
             try { Rumors.Add(listener.city, "Deus revelou a " + SafeName(listener) + " seu novo nome: " + full + (old != null && old != name ? " (antes chamado de " + old + ")" : "")); } catch { }
             try { foreach (var c in r.cities.ToList()) if (c != listener.city) Rumors.Add(c, "o deus de " + RelName(r) + " revelou seu nome: " + full); } catch { }
             if (malefic)

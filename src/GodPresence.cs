@@ -16,7 +16,11 @@ namespace WorldfallAIChat
             var rel = GodPowers.CurrentReligion();
             if (rel == null || npc == null || !Has(() => npc.religion == rel)) return false;
             if (GodFaith.IsProphet(npc)) return true;
-            return Has(() => npc.hasTrait("blessed")) || Has(() => npc.city != null && npc.city.getReligion() == rel);
+            if (Has(() => Alignment.IsMalefic(npc))) return false;
+            // v0.8.3 (26/10 bug 6): also a follower whose city mostly follows the faith, or a content follower (happiness >= 60)
+            return Has(() => npc.hasTrait("blessed")) || Has(() => npc.city != null && npc.city.getReligion() == rel)
+                || Has(() => { var c = npc.city; if (c == null) return false; int tot = 0, fol = 0; foreach (var u in c.getUnits()) { if (u == null || !u.isAlive()) continue; tot++; if (u.religion == rel) fol++; } return tot > 0 && fol * 2 >= tot; })
+                || Has(() => npc.data.happiness >= 60);
         }
 
         /// <summary>FACTOS line: how this NPC addresses God (null for malefic beings, who keep their defiance rules).</summary>

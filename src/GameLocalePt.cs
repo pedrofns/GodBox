@@ -51,8 +51,11 @@ namespace WorldfallAIChat
             _tried = true;
             try
             {
-                var assets = Resources.LoadAll<TextAsset>("locales/pt");
-                if (assets == null || assets.Length == 0) return;
+                // v0.8.3: Brazilian Portuguese first (the mod speaks pt-BR), Portugal's texts fill the gaps
+                var assets = new List<TextAsset>();
+                try { var br = Resources.LoadAll<TextAsset>("locales/br"); if (br != null) assets.AddRange(br); } catch { }
+                try { var ptA = Resources.LoadAll<TextAsset>("locales/pt"); if (ptA != null) assets.AddRange(ptA); } catch { }
+                if (assets.Count == 0) return;
                 var d = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var a in assets)
                 {
@@ -72,7 +75,7 @@ namespace WorldfallAIChat
 
         static bool GameIsPt()
         {
-            try { var l = LocalizedTextManager.instance?.language; return l == "pt"; } catch { return false; }
+            try { return GbLang.IsPt; } catch { return false; }   // v0.8.3: "br" (Português do Brasil) too, not only "pt"
         }
 
         /// <summary>Portuguese text for a WorldBox locale id, or null.</summary>
@@ -102,6 +105,8 @@ namespace WorldfallAIChat
             string id = null; try { id = t.id; } catch { }
             string s = null;
             try { s = Text(t.getLocaleID()); } catch { }
+            // v0.8.4 (log bug c): a mod trait with only English text ("Commoner") came back as-is in a pt game
+            if (!string.IsNullOrWhiteSpace(s) && EnNamePt.TryGetValue(s.Trim(), out var mEn)) return mEn;
             if (!string.IsNullOrWhiteSpace(s)) return s;
             if (id != null && TraitPt.TryGetValue(id, out var m)) return m;
             string en = null; try { en = t.getTranslatedName(); } catch { }

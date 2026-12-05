@@ -161,6 +161,9 @@ namespace WorldfallAIChat
             {"of course","claro"},{"no way","de jeito nenhum"},{"let's go","vamos"},{"thank you","obrigado"},{"my lord","meu senhor"},{"my lady","minha senhora"},
             {"you got it","pode deixar"},{"count on me","conte comigo"},{"fair enough","justo"},{"so be it","que assim seja"},{"farewell","adeus"},
             {"because","porque"},{"but","mas"},{"and","e"},{"with","com"},{"without","sem"},{"only","só"},{"yes","sim"},{"thanks","obrigado"},{"sure","claro"},
+            // v0.8.3 (26/10: "Poderoso being")
+            {"poderoso being","ser poderoso"},{"poderosa being","ser poderoso"},{"divine being","ser divino"},{"being","ser"},{"beings","seres"},
+            {"powerful","poderoso"},{"almighty","todo-poderoso"},{"mighty","poderoso"},{"creature","criatura"},{"creatures","criaturas"},
         };
         static readonly Regex EnLeakRx = new Regex(@"(?<![\p{L}'])(" + string.Join("|", EnLeakWords.Keys.OrderByDescending(k => k.Length).Select(k => Regex.Escape(k).Replace("\\ ", @"\s+"))) + @")(?![\p{L}'])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

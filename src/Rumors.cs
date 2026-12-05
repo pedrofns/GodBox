@@ -16,6 +16,12 @@ namespace WorldfallAIChat
     /// </summary>
     public static class Rumors
     {
+        /// <summary>v0.8.3: a DEATH rumour naming God (a dead namesake): hidden so NPCs never say God died.</summary>
+        static bool GodRumor(string text)
+        {
+            try { var g = Gods.GodName(); return g != null && SafetyRules083.MentionsName(text, g) && System.Text.RegularExpressions.Regex.IsMatch(SafetyRules.Fold(text ?? ""), @"\b(morreu|morto|morta|matou|mataram|faleceu|died|killed)\b"); } catch { return false; }
+        }
+
         class Store
         {
             [JsonProperty("cities")] public Dictionary<string, List<MemNote>> Cities = new Dictionary<string, List<MemNote>>();
@@ -101,10 +107,14 @@ namespace WorldfallAIChat
                 void Check(string key, Actor ruler, string role)
                 {
                     if (ruler == null) return;
-                    string n = Name(ruler);
-                    if (s.Leaders.TryGetValue(key, out var old) && old != n)
-                        Add(city, n + " virou " + role + " (antes era " + old + ")");
-                    if (old != n) { s.Leaders[key] = n; dirty = true; }
+                    string n = Name(ruler); long id = -1; try { id = ruler.getID(); } catch { }
+                    s.Leaders.TryGetValue(key, out var old);
+                    // v0.8.4 (log bug a): tracked by unit id; a rename is not a new leader
+                    int ch = SafetyRules084.LeaderChange(old, id, n, out var prev, out _);
+                    if (ch == 1) Add(city, n + " virou " + role + " (antes era " + prev + ")");
+                    else if (ch == 2) Add(city, prev + ", " + role + ", agora se chama " + n);
+                    string nk = SafetyRules084.LeaderKey(id, n);
+                    if (old != nk) { s.Leaders[key] = nk; dirty = true; }
                 }
                 Check(Key(city) + "_leader", city.leader, "líder da cidade " + city.name);
                 // kings: handled by TickKings (v0.7.8)
@@ -123,7 +133,7 @@ namespace WorldfallAIChat
         public static void KingDied(long kingdomId, string name)
         {
             var s = Get(); string key = "k" + kingdomId + "_king";
-            if (s.Leaders.TryGetValue(key, out var old) && old == name) { s.Leaders[key] = "(morto) " + name; Save(); }
+            if (s.Leaders.TryGetValue(key, out var old) && (old == name || (old != null && old.EndsWith("|" + name) && !old.StartsWith("(morto) ")))) { s.Leaders[key] = "(morto) " + old; Save(); }
         }
 
         static float _nextKings;
@@ -140,12 +150,16 @@ namespace WorldfallAIChat
                     if (k == null || !k.isAlive() || !k.isCiv()) continue;
                     var king = k.king; if (king == null || !king.isAlive()) continue;
                     string key = "k" + k.getID() + "_king", n = Name(king);
+                    long kid = -1; try { kid = king.getID(); } catch { }
+                    string nk = SafetyRules084.LeaderKey(kid, n);
                     s.Leaders.TryGetValue(key, out var old);
-                    if (old == n) continue;
-                    s.Leaders[key] = n; dirty = true;
-                    if (old == null) continue;   // first sighting: no news
-                    string prev = old.StartsWith("(morto) ") ? old.Substring(8) : old;
-                    string t = n + " é o novo " + (king.isSexFemale() ? "rainha" : "rei") + " de " + k.name + " (antes era " + prev + (old.StartsWith("(morto) ") ? ", que morreu" : "") + ")";
+                    if (old == nk) continue;
+                    s.Leaders[key] = nk; dirty = true;
+                    // v0.8.4 (log bug a): same unit id = same ruler (a rename is not a new king)
+                    int ch = SafetyRules084.LeaderChange(old, kid, n, out var prev, out bool wasDead);
+                    if (ch == 0 || ch == 3) continue;   // first sighting / old-format entry: no news
+                    if (ch == 2) { foreach (City c in k.getCities()) Add(c, prev + ", " + (king.isSexFemale() ? "rainha" : "rei") + " de " + k.name + ", agora se chama " + n); continue; }
+                    string t = n + (king.isSexFemale() ? " é a nova rainha" : " é o novo rei") + " de " + k.name + " (antes era " + prev + (wasDead ? ", que morreu" : "") + ")";
                     Main.LogInfo("[GodBox] KING: " + t);
                     foreach (City c in k.getCities()) Add(c, t);
                 }
@@ -193,6 +207,7 @@ namespace WorldfallAIChat
                     string k = Key(npc.city);
                     if (k != null && Get().Cities.TryGetValue(k, out var list))
                         foreach (var r in list.Skip(Math.Max(0, list.Count - 6)))
+                            if (!GodRumor(r.Text))   // v0.8.3: "ouvi dizer que Eua morreu" when God is Eua
                             sb.Append("- Boato na cidade (ano ").Append(r.Year).Append("): ").Append(Deaths.SelfView(r.Text, npc)).Append('\n');
                 }
             }

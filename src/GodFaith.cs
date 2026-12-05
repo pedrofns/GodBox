@@ -126,7 +126,8 @@ namespace WorldfallAIChat
                     {
                         if (a == null || !a.isAlive() || a.kingdom == null || !a.kingdom.isCiv() || a.subspecies == null || !a.subspecies.has_advanced_memory) continue;
                         if (Malefic(a)) continue;   // never a being hostile to God's current form
-                        int sc = (Alignment.IsHoly(a) ? 4 : 0) + (a.hasTrait("blessed") ? 2 : 0) + (a.city != null ? 1 : 0);
+                        if (TrueRoots(a)) continue;   // v0.8.4: 'true roots' never convert, so they never found God's faith
+                        int sc = (Alignment.IsHoly(a) ? 4 : 0) + (a.hasTrait("blessed") ? 2 : 0) + (a.city != null ? 1 : 0) + (TrueRoots(a) ? 0 : 8);   // v0.8.3: prefer a founder whose people can convert
                         if (sc > bestScore) { best = a; bestScore = sc; }
                     }
                     catch { }
@@ -324,8 +325,16 @@ namespace WorldfallAIChat
         /// <summary>v0.8.2 (G): true when every living person of the city who CAN convert (advanced memory, not malefic,
         /// no 'true roots') already follows the religion -- nobody left to convert there.</summary>
         public static bool FullyFollows(City c, Religion rel, Actor except = null)
+            => c != null && rel != null && FaithState(c, rel, except) != SafetyRules083.CityFaith.HasTargets;
+
+        /// <summary>v0.8.3: true when the unit's culture has "true roots" (the game never lets it change faith).</summary>
+        public static bool TrueRoots(Actor u) { try { return u != null && u.hasCulture() && !u.culture.isPossibleToConvertToOtherMeta(); } catch { return false; } }
+
+        /// <summary>v0.8.3 (26/10 bug a): HasTargets / Followed (everyone who can convert follows) / OnlyUnconvertible
+        /// (the non-followers left have 'true roots' and never convert). The two last are NOT the same thing.</summary>
+        public static SafetyRules083.CityFaith FaithState(City c, Religion rel, Actor except = null)
         {
-            if (c == null || rel == null) return false;
+            int conv = 0, roots = 0;
             try
             {
                 foreach (var u in c.getUnits())
@@ -333,16 +342,22 @@ namespace WorldfallAIChat
                     if (u == null || u == except || !u.isAlive() || u.religion == rel) continue;
                     bool mind = false; try { mind = u.hasSubspecies() && u.subspecies.has_advanced_memory; } catch { }
                     if (!mind || Malefic(u)) continue;
-                    bool roots = false; try { roots = u.hasCulture() && !u.culture.isPossibleToConvertToOtherMeta(); } catch { }
-                    if (roots) continue;
-                    return false;
+                    if (TrueRoots(u)) roots++; else conv++;
                 }
-                return true;
             }
-            catch { return false; }
+            catch { return SafetyRules083.CityFaith.HasTargets; }
+            return SafetyRules083.CityFaithState(conv, roots);
         }
+
+        /// <summary>v0.8.3: why nobody can be converted in the city, worded truthfully (PT, for the action result).</summary>
+        public static string NoTargetsWhy(City c, Religion rel, Actor except = null)
+            => FaithState(c, rel, except) == SafetyRules083.CityFaith.OnlyUnconvertible
+                ? "quem ainda não segue a fé em " + c.name + " tem raízes verdadeiras (traço de cultura do jogo): convicto da própria fé, nunca se converte a outra"
+                : "todos em " + c.name + " que podem se converter já seguem a fé";
         /// <summary>v0.8.2 (G): set by NextCity when cities were in reach but all of them already follow the faith.</summary>
         public static bool LastNoneLeft;
+        /// <summary>v0.8.3: with LastNoneLeft, at least one city in reach had only 'true roots' non-followers.</summary>
+        public static bool LastRootsOnly;
         /// <summary>v0.8.1 (C2): the prophet preaches at the city's temple when it has one (walks there first).</summary>
         public static WorldTile PreachTile(City c)
         {
@@ -385,7 +400,10 @@ namespace WorldfallAIChat
             var mi = new Mission { Npc = npc, Left = explicitOrder ? 1 : 4, Explicit = explicitOrder, Started = Time.unscaledTime, Next = Time.unscaledTime + 1f };
             if (skip != null) foreach (var id in skip) mi.Visited.Add(id);   // v0.8.2 (G): "outras cidades" never picks the home city again
             mi.Target = city ?? NextCity(mi);
-            if (mi.Target == null) return LastNoneLeft ? "não resta ninguém para converter nas cidades por perto: todas já seguem a fé de Deus" : "não há cidade por perto para pregar";
+            if (mi.Target == null) return LastNoneLeft
+                ? (LastRootsOnly ? "não resta ninguém que possa se converter nas cidades por perto: quem não segue a fé de Deus ali tem raízes verdadeiras (cultura do jogo) e nunca troca de fé"
+                                 : "não resta ninguém para converter nas cidades por perto: todas já seguem a fé de Deus")
+                : "não há cidade por perto para pregar";
             _missions.Add(mi);
             NativeActions.WalkTo(npc, PreachTile(mi.Target));
             Main.LogInfo("[GodBox] PROPHET " + Name(npc) + ": missionary walk to " + mi.Target.name + (explicitOrder ? " (ordem de Deus)" : " (por conta própria, até 4 cidades)") + ".");
@@ -404,7 +422,7 @@ namespace WorldfallAIChat
         /// counts as closer (score = distance x 0.6). Cities whose people all follow the faith are skipped.</summary>
         static City NextCity(Mission m)
         {
-            City best = null; float bd = float.MaxValue; int inReach = 0;
+            City best = null; float bd = float.MaxValue; int inReach = 0; bool rootsOnly = false;
             var t = Current(); var rel = GodPowers.CurrentReligion();
             foreach (var c in World.world.cities)
             {
@@ -416,14 +434,14 @@ namespace WorldfallAIChat
                     float d = (tile.pos - m.Npc.current_tile.pos).magnitude;
                     if (d > 200f) continue;
                     inReach++;
-                    if (rel != null && FullyFollows(c, rel, m.Npc)) continue;
+                    if (rel != null) { var st = FaithState(c, rel, m.Npc); if (st != SafetyRules083.CityFaith.HasTargets) { if (st == SafetyRules083.CityFaith.OnlyUnconvertible) rootsOnly = true; continue; } }
                     float score = HasTemple(c) ? d * 0.6f : d;
                     if (score < bd) { bd = score; best = c; }
                 }
                 catch { }
             }
-            LastNoneLeft = best == null && inReach > 0;
-            if (LastNoneLeft) Main.LogInfo("[GodBox] PROPHET " + Name(m.Npc) + ": " + inReach + " city(ies) in reach, all already follow the faith (nobody left to convert).");
+            LastNoneLeft = best == null && inReach > 0; LastRootsOnly = LastNoneLeft && rootsOnly;
+            if (LastNoneLeft) Main.LogInfo("[GodBox] PROPHET " + Name(m.Npc) + ": " + inReach + " city(ies) in reach, none with people who can convert" + (rootsOnly ? " (non-followers there have culture 'true roots')" : " (all already follow the faith)") + ".");
             return best;
         }
 
@@ -547,12 +565,11 @@ namespace WorldfallAIChat
                 bool mind = false; try { mind = u.hasSubspecies() && u.subspecies.has_advanced_memory; } catch { }
                 if (!mind) { noMind++; continue; }   // the game itself cannot convert beings without advanced memory
                 if (Malefic(u, out string rule)) { rej++; string key = rule ?? "?"; rejBy[key] = (rejBy.TryGetValue(key, out int n0) ? n0 : 0) + 1; continue; }
+                if (TrueRoots(u)) { roots++; continue; }   // v0.8.3: 'true roots' checked BEFORE the roll (never eligible)
                 eligible++;
                 float p = ConvertChance(u, prophet, out string oddsWhy); sumP += p;
                 if (oddsLogged++ < 3) Main.LogInfo("[GodBox] PREACH odds " + Name(u) + ": " + oddsWhy + ".");
                 if (Rng.NextDouble() >= p) continue;
-                bool trueRoots = false; try { trueRoots = u.hasCulture() && !u.culture.isPossibleToConvertToOtherMeta(); } catch { }
-                if (trueRoots) { roots++; continue; }   // culture trait "true roots" forbids conversion in the game: respected
                 bool ok = false; try { ok = u.tryToConvertToReligion(rel); } catch { }
                 if (ok && u.religion != rel) { try { u.setReligion(rel); } catch { } }   // safety: make sure the religion really is set
                 if (u.religion == rel) conv++; else failed++;
@@ -564,17 +581,19 @@ namespace WorldfallAIChat
             // v0.8.2 (G): followers and total counted the same way (living, prophet excluded): no more "20 de 19 moradores"
             int followers = 0; try { followers = city.getUnits().Count(x => x != null && x != prophet && x.isAlive() && x.religion == rel); } catch { }
             bool wasCity = false; try { wasCity = city.getReligion() == rel; } catch { }
-            bool cityAdopts = !wasCity && conv > 0 && total > 0 && followers * 2 >= total;   // v0.8.1: only a REAL new majority adopts
+            bool cityAdopts = SafetyRules083.CityAdopts(wasCity, followers, total);   // v0.8.3: a real majority adopts (new conversions not required)
             if (cityAdopts) { try { city.setReligion(rel); } catch { } try { cityAdopts = city.getReligion() == rel; } catch { } }
             try { rel.countConversion(); } catch { }
             var g = MemoryStore.God(); g.ConvertedTotal += conv; try { g.AddConversions(prophet.getID(), conv); } catch { } MemoryStore.SaveGod();
-            Main.LogInfo("[GodBox] PREACH " + city.name + ": " + (temple ? (godTemple ? "pregou no templo erguido por Deus" : "pregou no templo da cidade") : "sem templo") + "; seguidores " + followers + "/" + total + (wasCity ? " (a cidade já seguia " + rel.name + ")" : cityAdopts ? " (maioria nova: a cidade adotou " + rel.name + ")" : " (sem maioria nova: a cidade NÃO adotou)") + ".");
+            Main.LogInfo("[GodBox] PREACH " + city.name + ": " + (temple ? (godTemple ? "pregou no templo erguido por Deus" : "pregou no templo da cidade") : "sem templo") + "; seguidores " + followers + "/" + total + (wasCity ? " (a cidade já seguia " + rel.name + ")" : cityAdopts ? " (maioria: a cidade adotou " + rel.name + ")" : " (sem maioria: a cidade NÃO adotou)") + ".");
             string pn = Name(prophet);
             Rumors.Add(city, "o profeta " + pn + " pregou a religião " + rel.name + " em " + city.name + (conv > 0 ? " e " + conv + " pessoa(s) se converteram" : ""));
             if (rej > 0) Rumors.Add(city, "almas malignas de " + city.name + " zombaram do profeta " + pn + " e rejeitaram a religião " + rel.name);
             string king = KingDecision(city, rel, t);
             Main.LogInfo("[GodBox] PROPHET " + pn + " preached in " + city.name + ": " + conv + " converted, " + rej + " rejected (" + "malefic" + "), " + followers + "/" + total + " followers" + (cityAdopts ? ", the city adopted " + rel.name : "") + (king != null ? "; " + king : "") + ".");
-            ChatWindow.Toast("O profeta " + pn + " pregou " + (temple ? "no templo de " : "em ") + city.name + ": " + conv + " conversão(ões); " + followers + " de " + total + " moradores seguem " + rel.name + (cityAdopts ? "; a cidade adotou a fé" : wasCity ? "" : "; a cidade ainda não adotou a fé") + ".");
+            ChatWindow.Toast(GbLang.IsPt
+                ? "O profeta " + pn + " pregou " + (temple ? "no templo de " : "em ") + city.name + ": " + conv + " conversão(ões); " + followers + " de " + total + " moradores seguem " + rel.name + (roots > 0 ? "; " + roots + " com raízes verdadeiras não se convertem" : "") + (cityAdopts ? "; a cidade adotou a fé" : wasCity ? "" : "; a cidade ainda não adotou a fé") + "."
+                : "The prophet " + pn + " preached " + (temple ? "in the temple of " : "in ") + city.name + ": " + conv + " conversion(s); " + followers + " of " + total + " residents follow " + rel.name + (roots > 0 ? "; " + roots + " with true roots never convert" : "") + (cityAdopts ? "; the city adopted the faith" : wasCity ? "" : "; the city has not adopted the faith yet") + ".");
             Rumors.Deliver(prophet, "Você pregou a religião " + rel.name + (temple ? " no templo de " : " em ") + city.name + ": " + conv + " pessoa(s) se converteram; " + followers + " de " + total + " moradores seguem a fé" + (cityAdopts ? " e a cidade a adotou" : wasCity ? "" : ", a cidade ainda não a adotou") + (rej > 0 ? ", " + rej + " alma(s) maligna(s) rejeitaram" : "") + (king != null ? "; " + king : "") + ".");
         }
 
@@ -675,7 +694,7 @@ namespace WorldfallAIChat
             if (c != null && t != null && c.kingdom != null && t.Banned.Contains(c.kingdom.getID())) res.Changes.Add("aviso: o rei de " + c.kingdom.name + " proibiu a fé; o profeta vai mesmo assim por ordem de Deus");
             if (c != null && FullyFollows(c, rel, npc))
             {   // v0.8.2 (G): nobody left to convert there -> the nearest city that still has someone (temple cities preferred)
-                res.Changes.Add("todos em " + c.name + " que podem se converter já seguem a fé; o profeta vai para outra cidade");
+                res.Changes.Add(NoTargetsWhy(c, rel, npc) + "; o profeta vai para outra cidade");
                 skip.Add(c.getID()); c = null;
             }
             string err = StartMission(npc, c, c != null, skip);
@@ -689,10 +708,8 @@ namespace WorldfallAIChat
         public static void AddButton(PowersTab tab)
         {
             if (tab == null) return;
-            LM.Add("pt", "god_religion", "Religião de Deus");
-            LM.Add("pt", "god_religion_description", "Crie o modelo da sua religião: os profetas vão espalhá-la pelo mundo.");
-            LM.Add("en", "god_religion", "God's Religion");
-            LM.Add("en", "god_religion_description", "Write your religion's template: prophets will spread it.");
+            GbLang.AddLocale("god_religion", "Religião de Deus", "God's Religion");
+            GbLang.AddLocale("god_religion_description", "Crie o modelo da sua religião: os profetas vão espalhá-la pelo mundo.", "Write your religion's template: prophets will spread it.");
             LM.ApplyLocale();
             var icon = Avatar.GameIcon(() => "ui/Icons/iconReligion", "religion icon");
             var btn = NeoModLoader.General.PowerButtonCreator.CreateSimpleButton("god_religion", () => GodFaithWindow.Open(), icon);
@@ -725,7 +742,7 @@ namespace WorldfallAIChat
         static void Open(GodFaith.Template draft)
         {
             if (_inst == null) return;
-            if (ChatWindow.IsOpen) { ChatWindow.Toast("Feche o chat antes de abrir a Religião de Deus."); return; }
+            if (ChatWindow.IsOpen) { ChatWindow.Toast(GbLang.T("Feche o chat antes de abrir a Religião de Deus.", "Close the chat before opening God's Religion.")); return; }
             var cur = GodFaith.Current();
             _inst._firstTime = cur == null;
             var src = draft ?? cur;
@@ -754,10 +771,10 @@ namespace WorldfallAIChat
         void OpenNative(string kind)
         {
             var t = _t;
-            if (string.IsNullOrWhiteSpace(t.Name)) { _status = "Dê um nome à religião antes."; return; }
+            if (string.IsNullOrWhiteSpace(t.Name)) { _status = GbLang.T("Dê um nome à religião antes.", "Name the religion first."); return; }
             GodFaith.Save(t);
             Religion rel = GodFaith.EnsureReligion(out string why);
-            if (rel == null) { _status = "Não foi possível criar a religião no jogo: " + why; return; }
+            if (rel == null) { _status = GbLang.T("Não foi possível criar a religião no jogo: ", "Could not create the religion in the game: ") + why; return; }
             Close();
             try
             {
@@ -771,7 +788,7 @@ namespace WorldfallAIChat
             catch (Exception e)
             {
                 Main.LogWarning("[GodBox] could not open the game's religion window: " + e.Message);
-                Open(t); _status = "Não consegui abrir a janela do jogo (veja o log).";
+                Open(t); _status = GbLang.T("Não consegui abrir a janela do jogo (veja o log).", "Could not open the game window (see the log).");
             }
         }
 
@@ -834,7 +851,7 @@ namespace WorldfallAIChat
                 {
                     GUI.skin.box.Draw(_rect, GUIContent.none, false, false, false, false);
                     GUI.skin.box.Draw(_rect, GUIContent.none, false, false, false, false);
-                    GUI.skin.window.Draw(_rect, new GUIContent("GodBox · Religião de Deus"), false, false, false, false);
+                    GUI.skin.window.Draw(_rect, new GUIContent(GbLang.T("GodBox · Religião de Deus", "GodBox · God's Religion")), false, false, false, false);
                 }
                 GUILayout.BeginArea(new Rect(_rect.x + 8, _rect.y + 24, _rect.width - 16, _rect.height - 32));
                 try { Body(); } finally { GUILayout.EndArea(); }
@@ -867,24 +884,25 @@ namespace WorldfallAIChat
             var t = _t;
             Religion rel = null; try { rel = GodPowers.CurrentReligion(); } catch { }
             if (_firstTime)
-                GUILayout.Label("Crie aqui a sua religião. Os profetas que você escolher vão pregá-la fielmente, andando de cidade em cidade " +
-                                "com o mundo rodando. Os rituais e o estandarte são os do próprio WorldBox, editados na janela de religião do jogo.");
+                GUILayout.Label(GbLang.T("Crie aqui a sua religião. Os profetas que você escolher vão pregá-la fielmente, andando de cidade em cidade " +
+                                "com o mundo rodando. Os rituais e o estandarte são os do próprio WorldBox, editados na janela de religião do jogo.",
+                                "Create your religion here. The prophets you choose will preach it faithfully, walking from city to city while the world runs. Rituals and banner are WorldBox's own, edited in the game's religion window."));
             _scroll = GUILayout.BeginScrollView(_scroll);
-            Field("Nome da religião", ref t.Name);
-            Field("Nome de Deus nesta religião", ref t.GodName);
+            Field(GbLang.T("Nome da religião", "Religion name"), ref t.Name);
+            Field(GbLang.T("Nome de Deus nesta religião", "God's name in this religion"), ref t.GodName);
 
             GUILayout.Space(6);
-            GUILayout.Label("Rituais e costumes (traços reais da religião no jogo)");
+            GUILayout.Label(GbLang.T("Rituais e costumes (traços reais da religião no jogo)", "Rituals and customs (the religion's real game traits)"));
             if (rel != null)
             {
                 if (_ritualsCache == null || Time.unscaledTime - _ritualsAt > 2f) { _ritualsCache = GodFaith.RitualsPt(rel); _ritualsAt = Time.unscaledTime; }
-                GUILayout.Label(_ritualsCache.Count == 0 ? "(nenhum ainda)" : "• " + string.Join("\n• ", _ritualsCache.Select(x => x.Length > 110 ? x.Substring(0, 107) + "..." : x)));
+                GUILayout.Label(_ritualsCache.Count == 0 ? GbLang.T("(nenhum ainda)", "(none yet)") : "• " + string.Join("\n• ", _ritualsCache.Select(x => x.Length > 110 ? x.Substring(0, 107) + "..." : x)));
             }
-            else GUILayout.Label("(a religião ainda não existe no jogo: o botão abaixo cria e abre)");
-            if (GUILayout.Button("Editar rituais e costumes (janela de religião do WorldBox)")) { OpenNative("traits"); GUILayout.EndScrollView(); return; }
+            else GUILayout.Label(GbLang.T("(a religião ainda não existe no jogo: o botão abaixo cria e abre)", "(the religion does not exist in the game yet: the button below creates and opens it)"));
+            if (GUILayout.Button(GbLang.T("Editar rituais e costumes (janela de religião do WorldBox)", "Edit rituals and customs (WorldBox religion window)"))) { OpenNative("traits"); GUILayout.EndScrollView(); return; }
 
             GUILayout.Space(6);
-            GUILayout.Label("Símbolo e cor (estandarte real da religião)");
+            GUILayout.Label(GbLang.T("Símbolo e cor (estandarte real da religião)", "Symbol and colour (the religion's real banner)"));
             if (rel != null)
             {
                 Rect pr = GUILayoutUtility.GetRect(64, 64, GUILayout.Width(64), GUILayout.Height(64));
@@ -896,35 +914,35 @@ namespace WorldfallAIChat
                 }
                 catch { }
             }
-            if (GUILayout.Button("Editar símbolo e cor (janela de personalização do WorldBox)")) { OpenNative("banner"); GUILayout.EndScrollView(); return; }
+            if (GUILayout.Button(GbLang.T("Editar símbolo e cor (janela de personalização do WorldBox)", "Edit symbol and colour (WorldBox customisation window)"))) { OpenNative("banner"); GUILayout.EndScrollView(); return; }
 
             // ---- STANCE (Postura com outras religiões): delete this block, Template.Stance and GodFaith.StanceLine to drop it ----
             GUILayout.Space(6);
-            GUILayout.Label("Postura com outras religiões");
-            if (GUILayout.Toggle(t.Stance == "tolerancia", "Tolerância")) t.Stance = "tolerancia";
-            GUILayout.Label("   profetas só pregam, sem atrito");
-            if (GUILayout.Toggle(t.Stance == "conversao", "Conversão pacífica")) t.Stance = "conversao";
-            GUILayout.Label("   profetas convertem; reis podem adotar a fé");
-            if (GUILayout.Toggle(t.Stance == "guerra_santa", "Guerra santa")) t.Stance = "guerra_santa";
-            GUILayout.Label("   reis fiéis podem proibir outras fés e ficam mais dispostos a guerrear contra infiéis; guerra só com ordem de Deus confirmada");
+            GUILayout.Label(GbLang.T("Postura com outras religiões", "Stance towards other religions"));
+            if (GUILayout.Toggle(t.Stance == "tolerancia", GbLang.T("Tolerância", "Tolerance"))) t.Stance = "tolerancia";
+            GUILayout.Label(GbLang.T("   profetas só pregam, sem atrito", "   prophets only preach, no friction"));
+            if (GUILayout.Toggle(t.Stance == "conversao", GbLang.T("Conversão pacífica", "Peaceful conversion"))) t.Stance = "conversao";
+            GUILayout.Label(GbLang.T("   profetas convertem; reis podem adotar a fé", "   prophets convert; kings may adopt the faith"));
+            if (GUILayout.Toggle(t.Stance == "guerra_santa", GbLang.T("Guerra santa", "Holy war"))) t.Stance = "guerra_santa";
+            GUILayout.Label(GbLang.T("   reis fiéis podem proibir outras fés e ficam mais dispostos a guerrear contra infiéis; guerra só com ordem de Deus confirmada", "   faithful kings may ban other faiths and lean towards war with unbelievers; war only on God's confirmed order"));
             // ---- end STANCE ----
             GUILayout.EndScrollView();
             if (_status != null) GUILayout.Label(_status);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Salvar"))
+            if (GUILayout.Button(GbLang.T("Salvar", "Save")))
             {
-                if (string.IsNullOrWhiteSpace(t.Name)) _status = "Dê um nome à religião antes de salvar.";
-                else { GodFaith.Save(t); ChatWindow.Toast("Religião \"" + t.Name.Trim() + "\" salva. Escolha profetas para espalhá-la."); Close(); }
+                if (string.IsNullOrWhiteSpace(t.Name)) _status = GbLang.T("Dê um nome à religião antes de salvar.", "Name the religion before saving.");
+                else { GodFaith.Save(t); ChatWindow.Toast(GbLang.F("Religião \"{0}\" salva. Escolha profetas para espalhá-la.", "Religion \"{0}\" saved. Choose prophets to spread it.", t.Name.Trim())); Close(); }
             }
-            if (GUILayout.Button("Cancelar")) Close();
+            if (GUILayout.Button(GbLang.T("Cancelar", "Cancel"))) Close();
             if (!_firstTime)
             {
-                if (!_confirmDelete) { if (GUILayout.Button("Apagar")) _confirmDelete = true; }
+                if (!_confirmDelete) { if (GUILayout.Button(GbLang.T("Apagar", "Delete"))) _confirmDelete = true; }
                 else
                 {
-                    GUILayout.Label("Apagar o modelo?");
-                    if (GUILayout.Button("Sim, apagar")) { GodFaith.Delete(); ChatWindow.Toast("Modelo da religião apagado."); Close(); }
-                    if (GUILayout.Button("Não")) _confirmDelete = false;
+                    GUILayout.Label(GbLang.T("Apagar o modelo?", "Delete the template?"));
+                    if (GUILayout.Button(GbLang.T("Sim, apagar", "Yes, delete"))) { GodFaith.Delete(); ChatWindow.Toast(GbLang.T("Modelo da religião apagado.", "Religion template deleted.")); Close(); }
+                    if (GUILayout.Button(GbLang.T("Não", "No"))) _confirmDelete = false;
                 }
             }
             GUILayout.EndHorizontal();

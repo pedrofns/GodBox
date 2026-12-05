@@ -14,21 +14,22 @@ namespace WorldfallAIChat
         }
 
         /// <summary>True when reply_language is empty or "auto": mirror the player's language.</summary>
-        public static bool LanguageAuto(DialogueConfig cfg)
-        {
-            var l = (cfg?.ReplyLanguage ?? "").Trim().ToLowerInvariant();
-            return l.Length == 0 || l == "auto" || l == "automatic" || l == "automático" || l == "automatico";
-        }
+        public static bool LanguageAuto(DialogueConfig cfg) => SafetyRules083.IsAutoSetting(cfg?.ReplyLanguage);
 
-        /// <summary>True when the forced reply language is Portuguese (then the whole prompt is written in Portuguese).</summary>
+        /// <summary>v0.8.3: the language the NPC answers in: "game" follows WorldBox's language (Portuguese or English),
+        /// a fixed name is kept, "auto" -> null.</summary>
+        public static string ReplyLanguageName(DialogueConfig cfg) => SafetyRules083.ResolveReplyLanguage(cfg?.ReplyLanguage, GbLang.GameCode());
+
+        /// <summary>v0.8.3: code-built lines (confirmations, fallbacks) in English: the reply language is set/resolved to a non-Portuguese one.</summary>
+        public static bool CodeEnglish(DialogueConfig cfg) => !LanguageAuto(cfg) && !LanguagePortuguese(cfg);
+        /// <summary>True when the reply language is Portuguese (then the whole prompt is written in Portuguese).</summary>
         public static bool LanguagePortuguese(DialogueConfig cfg)
         {
             if (LanguageAuto(cfg)) return false;
-            var l = cfg.ReplyLanguage.Trim().ToLowerInvariant();
-            return l.Contains("portug") || l == "pt" || l.StartsWith("pt-") || l.StartsWith("pt_");
+            return SafetyRules083.IsPtName(ReplyLanguageName(cfg));
         }
 
-        static string Lang(DialogueConfig cfg) => cfg.ReplyLanguage.Trim();
+        static string Lang(DialogueConfig cfg) => ReplyLanguageName(cfg) ?? "English";
 
         /// <summary>v0.8.0: the speaker tag as THIS listener knows the possessed body (real name, introduced name, or "um desconhecido").</summary>
         /// <summary>v0.8.2 (I3): the game's profession enum in Portuguese (the raw "Unit" leaked as "a unit adulta").</summary>
@@ -86,7 +87,7 @@ namespace WorldfallAIChat
             string T(string en, string ptText) => pt ? ptText : en;
 
             Line("Name", "Nome", S(() => a.getName()));
-            Line("Species", "Espécie", pt ? (S(() => GameLocalePt.Species(a.asset))) : (S(() => a.asset.getTranslatedName()) ?? S(() => a.asset.id)));
+            Line("Species", "Espécie", pt ? (S(() => GameLocalePt.Species(a.asset))) : (S(() => GameLocale.Species(a.asset, GameLocale.ReplyCode(Main.Cfg))) ?? S(() => a.asset.getTranslatedName()) ?? S(() => a.asset.id)));
             // v0.7.8: the subspecies' generated (Latin-like) name leaked into replies: pt shows only "linhagem de <espécie>"
             Line("Subspecies", "Linhagem", pt ? S(() => a.subspecies != null ? "linhagem de " + GameLocalePt.Species(a.asset) + " (não diga nomes científicos nem ids)" : null) : S(() => a.subspecies?.name));
             Line("Sex", "Sexo", S(() => a.isSexMale() ? T("male", "masculino") : T("female", "feminino")));
@@ -125,6 +126,8 @@ namespace WorldfallAIChat
         {
             // v0.7.2: Portuguese prompt -> WorldBox's pt trait names (even if the game runs in English), then our mapping, then the id
             try { if (LanguagePortuguese(Main.Cfg)) { var p = GameLocalePt.Trait(t); if (!string.IsNullOrWhiteSpace(p)) return p; } } catch { }
+            // v0.8.4 (multilanguage): any other language -> WorldBox's own trait name in the reply language (English fallback)
+            try { var g = GameLocale.Trait(t, GameLocale.ReplyCode(Main.Cfg)); if (!string.IsNullOrWhiteSpace(g)) return g; } catch { }
             try { var n = t.getTranslatedName(); return string.IsNullOrWhiteSpace(n) ? t.id : n; } catch { return t?.id; }
         }
 
@@ -150,9 +153,10 @@ namespace WorldfallAIChat
             string actionNote, bool actionsOn)
         {
             bool pt = LanguagePortuguese(cfg);
+            bool creature = IsCreature(npc);   // v0.8.3 (item 1): animals get a short prompt of their own
             // v5: live facts, re-read on EVERY turn so numbers are always current
             string facts = null;
-            if (cfg.FactsBlockEnabled)
+            if (cfg.FactsBlockEnabled && !creature)
             {
                 try { facts = FactsBuilder.Build(npc, you, pt); }
                 catch (Exception e) { Main.LogWarning("[GodBox] facts block failed: " + e.Message); }
@@ -162,7 +166,7 @@ namespace WorldfallAIChat
             }
             Recognition.Info rec = null;
             try { if (pt) rec = Recognition.For(npc, you); } catch { }
-            string sys = pt ? BuildSystemPt(npc, you, mem, cfg, facts, rec) : BuildSystemEn(npc, you, mem, cfg, facts);
+            string sys = creature ? BuildCreature(npc, you, cfg, pt) : pt ? BuildSystemPt(npc, you, mem, cfg, facts, rec) : BuildSystemEn(npc, you, mem, cfg, facts);
             int year = Main.CurrentYear();
 
             var msgs = new List<ChatMessage> { new ChatMessage("system", sys) };
@@ -175,7 +179,7 @@ namespace WorldfallAIChat
                 else msgs.Add(new ChatMessage("assistant", t.Text));
             }
             // v0.7.5: names in the player's message, looked up in the live world
-            if (cfg.NameLookup)
+            if (cfg.NameLookup && !creature)
             {
                 string look = NameLookup.Describe(playerText, npc, you, pt);
                 if (!string.IsNullOrWhiteSpace(look))
@@ -187,10 +191,24 @@ namespace WorldfallAIChat
             // v0.7.8: a death question searches the NPC's whole known chronicle (not only the few recent deaths in FACTOS)
             try
             {
-                string dq = Deaths.QueryFor(npc, playerText);
+                string dq = creature ? null : Deaths.QueryFor(npc, playerText);
                 if (!string.IsNullOrWhiteSpace(dq)) msgs.Add(new ChatMessage("system", dq));
             }
             catch { }
+            // v0.8.4 (items 1-5, 10): knowledge bubbles (config "knowledge_bubbles"; false = the unchanged 0.8.3 prompt)
+            if (Bubbles.Select(cfg.KnowledgeBubbles, creature) == PromptPath.Bubbles)
+            {
+                try
+                {
+                    string bb = BubbleBuilder.Build(npc, you, playerText, pt, cfg.BubblesMaxChars > 0 ? cfg.BubblesMaxChars : 1800);
+                    if (!string.IsNullOrWhiteSpace(bb))
+                    {
+                        msgs.Add(new ChatMessage("system", bb));
+                        if (cfg.DebugLog && (cfg.LogFactsBlock || cfg.DebugLogPrompts)) Main.LogInfo("[GodBox] BUBBLES for " + (S(() => npc.getName()) ?? "?") + ":\n" + bb);
+                    }
+                }
+                catch (Exception e) { Main.LogWarning("[GodBox] knowledge bubbles failed (0.8.3 prompt used): " + e.Message); }
+            }
             // v6: what really happened in the game for this message
             if (!string.IsNullOrWhiteSpace(actionNote))
                 msgs.Add(new ChatMessage("system", actionNote));
@@ -203,7 +221,7 @@ namespace WorldfallAIChat
             {
                 try
                 {
-                    if (RumorQ(playerText, mem))
+                    if (!creature && RumorQ(playerText, mem))
                     {
                         string heard = Rumors.ForPrompt(npc, mem);
                         if (rec != null && rec.Active && rec.K < Recognition.Know.Name && realName != null && heard != null) heard = heard.Replace(realName, rec.Stranger ? "alguém" : realName);
@@ -216,6 +234,11 @@ namespace WorldfallAIChat
                 catch { }
                 // v0.8.0 (Chinese drift): the language rule is also the LAST system line before the player's words
                 msgs.Add(new ChatMessage("system", "IDIOMA: responda SOMENTE em português do Brasil, alfabeto latino. NUNCA use chinês, japonês, coreano, russo ou qualquer outra escrita."));
+            }
+            else if (!LanguageAuto(cfg))
+            {   // v0.8.4 (multilanguage): any language other than English/Portuguese also gets the rule as the last system line
+                string last = Lang084.LastLine(Lang(cfg));
+                if (last != null) msgs.Add(new ChatMessage("system", last));
             }
             // the language hint rides inside the metadata tag of the latest message, right where small models look
             msgs.Add(new ChatMessage("user", Tag(SpeakerLabelFor(you, npc, rec), year, cfg, true) + " " + playerText));
@@ -324,6 +347,7 @@ namespace WorldfallAIChat
             sb.AppendLine("- AÇÃO QUE FALHOU OU FOI RECUSADA: se o RESULTADO for falhou/recusado/não aconteceu, diga que NÃO conseguiu (ou que se recusa) e o motivo; NUNCA diga \"vou seguir o teu pedido\", \"farei\", \"seguirei\" nem \"vou marcar e então...\". Só existe o que o jogo fez de verdade: não prometa um próximo passo que não está EM ANDAMENTO.");
             sb.AppendLine("- NÃO INVENTE PESSOAS: só cite pelo nome quem aparece nos FACTOS, na BUSCA DE NOMES, nos recados/boatos ou na conversa. Nada de nomes inventados (\"Grog\", \"o general Fulano\"); se não sabe o nome, diga \"o rei deles\", \"um guerreiro\".");
             sb.AppendLine(IdentityLine(npc, you, npcName, rec));   // v0.7.8 (steering 3): who is who, unambiguous
+            sb.AppendLine(RulesPt083(npcName, you));   // v0.8.3 (item 1, 3)
             sb.AppendLine("- NÃO INVENTE ACONTECIMENTOS (v0.8.0): nada de reuniões, festas, festivais, celebrações, conselhos, banquetes, cerimônias, torneios, viagens ou decisões do rei/líder que não estejam no FACTOS, nos RECADOS/BOATOS ou na SITUAÇÃO ATUAL. Se não sabe de nada acontecendo, diga que está tudo calmo ou que não sabe.");
             sb.AppendLine("- POVOS E LUGARES (v0.8.0): cada cidade/reino tem o povo (espécie) escrito no FACTOS; nunca diga \"os elfos de X\" se X é de orcs, por exemplo. Na dúvida, diga \"o povo de X\".");
             sb.AppendLine($"- Você é SOMENTE {npcName}. NUNCA fale, responda ou aja como outra pessoa (nada de \"Fulano: ...\" nem fingir ser quem foi chamado). NUNCA diga que alguém chegou, apareceu ou está aqui, a menos que a SITUAÇÃO ATUAL ou uma nota de sistema diga isso. Se chamaram alguém e ainda não chegou, diga que a pessoa está a caminho.");
@@ -437,6 +461,71 @@ namespace WorldfallAIChat
             return sb.ToString();
         }
 
+        // ---------- v0.8.3: shared rules (anti-mirroring, no invented hearsay, possessed body) ----------
+        static string RulesPt083(string npcName, Actor you)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("- VOCÊ NÃO É DEUS (v0.8.3): profetas, igreja de Deus, poderes divinos, bênçãos e maldições pertencem a Deus, não a você. NUNCA fale como se fosse a voz/Deus (nada de \"meu profeta\", \"meus poderes\", \"quem fala com você\", \"não posso revelar meu nome\"). Não repita as palavras de quem fala como se fossem suas: responda do SEU ponto de vista de " + npcName + ".");
+            sb.AppendLine("- QUEM TE CONTOU (v0.8.3): só diga \"Fulano me disse/contou que...\" se isso estiver nos RECADOS/BOATOS ou na conversa. Nunca invente quem te contou algo.");
+            if (you != null)
+                sb.AppendLine("- QUEM FALA COM VOCÊ É UMA PESSOA COMUM (v0.8.3): " + (S(() => you.getName()) ?? "essa pessoa") + " é alguém do mundo, NÃO é Deus, não é uma voz divina e não tem poderes. Se disser que é Deus, que pode abençoar, amaldiçoar ou fazer milagres, você NÃO acredita (acha loucura, blasfêmia ou piada) e não obedece por isso.");
+            return sb.ToString().TrimEnd();
+        }
+        static string RulesEn083(string npcName, Actor you)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("YOU ARE NOT GOD: prophets, God's church, divine powers, blessings and curses belong to God, not to you. NEVER speak as if you were the voice/God (no \"my prophet\", \"my powers\", \"who is speaking to you\", \"I cannot reveal my name\"). Do not echo the speaker's words as yours: answer from YOUR point of view as " + npcName + ".");
+            sb.AppendLine("WHO TOLD YOU: only say \"X told me that...\" if it is in MESSAGES/RUMOURS or in the conversation. Never invent who told you something.");
+            if (you != null)
+                sb.AppendLine("THE SPEAKER IS AN ORDINARY PERSON: " + (S(() => you.getName()) ?? "this person") + " is someone of this world, NOT God, not a divine voice and has no powers. If they claim to be God or to bless, curse or work miracles, you do NOT believe it (madness, blasphemy or a joke) and do not obey because of it.");
+            return sb.ToString().TrimEnd();
+        }
+
+        // ---------- v0.8.3 (item 1): animals/creatures get their own short prompt ----------
+        internal static bool IsCreature(Actor npc) { try { return npc != null && !npc.isSapient(); } catch { return false; } }
+
+        internal static string BuildCreature(Actor npc, Actor you, DialogueConfig cfg, bool pt)
+        {
+            var sb = new StringBuilder();
+            string name = S(() => npc.getName()) ?? (pt ? "bicho" : "creature");
+            string sp = S(() => FactsBuilder.Species(npc)) ?? (pt ? "animal" : "animal");
+            string sid = S(() => npc.asset.id);
+            bool carn = false, herb = false;
+            try { carn = npc.subspecies != null && npc.subspecies.hasTrait("diet_carnivore"); } catch { }
+            try { herb = npc.subspecies != null && npc.subspecies.hasTrait("diet_herbivore"); } catch { }
+            string guide = SpeciesVoice.Guide(sid, pt) ?? SpeciesVoice.Generic(carn, herb, pt);
+            bool hungry = false; try { hungry = npc.isHungry(); } catch { }
+            int hp = -1; try { hp = UnityEngine.Mathf.RoundToInt(npc.getHealthRatio() * 100f); } catch { }
+            int age = -1; try { age = npc.getAge(); } catch { }
+            bool god = you == null;
+            bool lp = LanguagePortuguese(cfg);
+            if (pt)
+            {
+                sb.AppendLine("IDIOMA: responda SOMENTE em português do Brasil.");
+                sb.AppendLine($"VOCÊ é {name}, um(a) {sp} (um ANIMAL, não uma pessoa). Você não sabe falar como gente: não conhece cidades, reinos, reis, guerras, anos, dinheiro nem religião.");
+                if (guide != null) sb.AppendLine("Seu jeito: " + guide);
+                sb.AppendLine("O que você sente agora (verdade do jogo): " + (hungry ? "está com FOME" : "não está com fome") + (hp >= 0 ? (hp < 40 ? ", está FERIDO(A) e fraco(a)" : hp < 80 ? ", está um pouco machucado(a)" : ", está bem de saúde") : "") + (age >= 0 ? ", idade " + age : "") + ".");
+                if (god)
+                    sb.AppendLine("Uma VOZ dentro da sua cabeça fala com você (é Deus). Você a entende só um pouco. Responda com 1 ou 2 frases MUITO curtas e simples, do ponto de vista do bicho (comida, medo, frio, bando, cheiro), com um som ou gesto entre *asteriscos*. Nunca fale como a voz, nunca diga que é Deus.");
+                else
+                    sb.AppendLine("Uma pessoa fala com você, mas você NÃO entende palavras. Responda SÓ com sons e gestos de bicho entre *asteriscos* (ex.: *rosna baixo*, *abana o rabo*), no máximo uma linha curta. Nada de frases humanas.");
+                sb.AppendLine("Nunca diga que é uma IA. Nunca escreva etiquetas como [Nome, ano N].");
+            }
+            else
+            {
+                sb.AppendLine(lp ? "LANGUAGE: reply ONLY in Brazilian Portuguese." : (LanguageAuto(cfg) ? null : Lang084.ReplyRule(Lang(cfg))) ?? "LANGUAGE: reply ONLY in " + (LanguageAuto(cfg) ? "the same language the speaker used" : Lang(cfg)) + ".");
+                sb.AppendLine($"YOU are {name}, a {sp} (an ANIMAL, not a person). You cannot talk like people: you know nothing of cities, kingdoms, kings, wars, years, money or religion.");
+                if (guide != null) sb.AppendLine("Your manner: " + guide);
+                sb.AppendLine("How you feel now (game truth): " + (hungry ? "HUNGRY" : "not hungry") + (hp >= 0 ? (hp < 40 ? ", WOUNDED and weak" : hp < 80 ? ", a bit hurt" : ", healthy") : "") + (age >= 0 ? ", age " + age : "") + ".");
+                if (god)
+                    sb.AppendLine("A VOICE inside your head speaks to you (it is God). You understand it only a little. Answer in 1 or 2 VERY short, simple sentences from the animal's view (food, fear, cold, pack, smells), with a sound or gesture in *asterisks*. Never speak as the voice, never claim to be God.");
+                else
+                    sb.AppendLine("A person speaks to you but you do NOT understand words. Answer ONLY with animal sounds and gestures in *asterisks* (e.g. *growls low*, *wags tail*), one short line at most. No human sentences.");
+                sb.AppendLine("Never say you are an AI. Never write tags like [Name, year N].");
+            }
+            return sb.ToString();
+        }
+
         // ---------- English prompt (used for any other forced language, or "auto") ----------
         static string BuildSystemEn(Actor npc, Actor you, UnitMemory mem, DialogueConfig cfg, string facts)
         {
@@ -448,7 +537,8 @@ namespace WorldfallAIChat
                 ? "Always reply in the SAME language the player used in their latest message (ignore the bracketed metadata tag; mirror the language of their actual words; if they switch language, you switch too). The in-world language listed below is only flavour."
                 : $"Always reply ONLY in {Lang(cfg)}, whatever language the player writes in and even though the data below is in English.";
 
-            sb.AppendLine("LANGUAGE RULE: " + rule);
+            string strong = auto ? null : Lang084.ReplyRule(Lang(cfg));   // v0.8.4 (multilanguage): Spanish, German, Chinese...
+            sb.AppendLine(strong ?? "LANGUAGE RULE: " + rule);
             sb.AppendLine();
             sb.AppendLine($"You are {npcName}, a living inhabitant of a WorldBox world (a medieval-fantasy god-game simulation). " +
                           "Role-play this character in first person. Never say you are an AI, a language model or a game character; " +
@@ -457,6 +547,7 @@ namespace WorldfallAIChat
             sb.AppendLine($"Keep replies short and natural (at most {cfg.MaxReplySentences} sentences). You may add brief actions in *asterisks*. " +
                           "Show your personality, mood and opinions; you can refuse, lie, joke or be rude if it fits the character.");
             sb.AppendLine("Player messages start with a tag like [Speaker, year N]: that tag is metadata, not part of their words. Never write such a tag in your reply.");
+            sb.AppendLine(RulesEn083(npcName, you));   // v0.8.3 (item 1, 3)
             sb.AppendLine();
             sb.AppendLine($"CURRENT YEAR IN THE WORLD: {year}");
             if (facts != null)

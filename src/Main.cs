@@ -38,6 +38,7 @@ namespace WorldfallAIChat
             MemoryStore.Root = DataFolder;
             Cfg = DialogueConfig.Load(DataFolder);
             _chat = gameObject.AddComponent<ChatWindow>();
+            gameObject.AddComponent<HelpWindow>();   // v0.8.3 (item 5) help chat
             gameObject.AddComponent<GodFaithWindow>();   // v0.7.9 Religião de Deus form
 
             try
@@ -48,6 +49,7 @@ namespace WorldfallAIChat
             // NML loads Worldfall first (optional dependency), so its types are already in the AppDomain here.
             WorldfallTalkHook.Apply(new Harmony(HarmonyId + ".worldfall"));
             Deaths.Apply(new Harmony(HarmonyId + ".deaths"));   // v0.7.6 death chronicle
+            WorldEvents.Apply(new Harmony(HarmonyId + ".events"));   // v0.8.4 (item 5) real world events (disasters, wars, falls)
 
 #if S3COND2_WORLDFALL
             LogAlways("[GodBox] compiled with Worldfall present (NML optional dependency symbol S3COND2_WORLDFALL).");
@@ -90,7 +92,7 @@ namespace WorldfallAIChat
             }
 
             try { Avatar.Tick();
-                try { Promises.Tick(); } catch { } try { GodFaith.Tick(); } catch { } } catch (Exception e) { LogWarning("[GodBox] avatar tick: " + e.Message); }   // v0.7.9 Avatar of God
+                try { Promises.Tick(); } catch { } try { GodFaith.Tick(); } catch { } try { Prayers.Tick(); } catch (Exception pe) { LogWarning("[GodBox] prayers tick: " + pe.Message); } } catch (Exception e) { LogWarning("[GodBox] avatar tick: " + e.Message); }   // v0.7.9 Avatar of God
             try { NativeActions.Tick(); GodPowers.Tick(); Rumors.TickKings(); } catch (Exception e) { LogWarning("[GodBox] native tick: " + e.Message); }
 
             while (MainThreadQueue.TryDequeue(out var a))

@@ -223,8 +223,14 @@ namespace WorldfallAIChat
         }
 
         /// <summary>True when the error text is one of the "server unreachable" messages (the caller can skip a second request).</summary>
-        public static bool IsUnreachable(string error) =>
-            error != null && (error.StartsWith(OllamaDownPrefix, StringComparison.Ordinal) || error.StartsWith(NoConnPrefix, StringComparison.Ordinal));
+        public static bool IsUnreachable(string error)
+        {
+            if (error == null) return false;
+            if (error.StartsWith(OllamaDownPrefix, StringComparison.Ordinal) || error.StartsWith(NoConnPrefix, StringComparison.Ordinal)) return true;
+            lock (DownLock) return _unreachMsgs.Contains(error);   // v0.8.4 (multilanguage): the translated messages, tracked when produced
+        }
+        static readonly HashSet<string> _unreachMsgs = new HashSet<string>(StringComparer.Ordinal);
+        static string Unreach(string m) { lock (DownLock) { if (_unreachMsgs.Count > 200) _unreachMsgs.Clear(); _unreachMsgs.Add(m); } return m; }
         const string OllamaDownPrefix = "O Ollama não está rodando.", NoConnPrefix = "Sem conexão com o servidor de IA";
 
         /// <summary>Quick TCP check of a local server (2 s), so a stopped Ollama fails at once instead of after timeout_seconds.</summary>
@@ -269,15 +275,20 @@ namespace WorldfallAIChat
             bool unreachable = e is BackendDownException || socket || (we != null && we.Response == null && we.Status != WebExceptionStatus.Timeout);
             if (unreachable)
             {
-                string m = local
-                    ? OllamaDownPrefix + " Baixe em https://ollama.com/download, abra-o e rode: ollama pull " + model + ". O Ollama não precisa de chave de API."
-                    : NoConnPrefix + " (" + HostOf(baseUrl) + "). Confira a internet e o \"base_url\" no config.json.";
+                string m = Unreach(local   // v0.8.4 (multilanguage): in the game's language
+                    ? GbLang.F(OllamaDownPrefix + " Baixe em https://ollama.com/download, abra-o e rode: ollama pull {0}. O Ollama não precisa de chave de API.",
+                               "Ollama is not running. Download it from https://ollama.com/download, open it and run: ollama pull {0}. Ollama needs no API key.", model)
+                    : GbLang.F(NoConnPrefix + " ({0}). Confira a internet e o \"base_url\" no config.json.",
+                               "No connection to the AI server ({0}). Check the internet and \"base_url\" in config.json.", HostOf(baseUrl)));
                 MarkDown(baseUrl, m);
                 return m;
             }
             if (we != null && we.Response == null && we.Status == WebExceptionStatus.Timeout)
-                return "O modelo não respondeu em " + (timeoutMs / 1000) + " s. " + (local ? "Na primeira mensagem o Ollama ainda carrega o modelo (pode demorar); tente de novo. " : "Tente de novo. ") +
-                       "Se acontecer sempre, aumente \"timeout_seconds\" no config.json. (EN: The model timed out; try again or raise \"timeout_seconds\".)";
+                return local
+                    ? GbLang.F("O modelo não respondeu em {0} s. Na primeira mensagem o Ollama ainda carrega o modelo (pode demorar); tente de novo. Se acontecer sempre, aumente \"timeout_seconds\" no config.json.",
+                               "The model did not answer in {0} s. On the first message Ollama is still loading the model (it can take a while); try again. If it always happens, raise \"timeout_seconds\" in config.json.", timeoutMs / 1000)
+                    : GbLang.F("O modelo não respondeu em {0} s. Tente de novo. Se acontecer sempre, aumente \"timeout_seconds\" no config.json.",
+                               "The model did not answer in {0} s. Try again. If it always happens, raise \"timeout_seconds\" in config.json.", timeoutMs / 1000);
             if (e is LlmHttpException h)
             {
                 string msg = h.Body, code = "", type = "";
@@ -297,22 +308,24 @@ namespace WorldfallAIChat
                 string all = (code + " " + type + " " + (msg ?? "")).ToLowerInvariant();
                 string friendly;
                 if (all.Contains("insufficient_quota") || all.Contains("exceeded your current quota") || all.Contains("billing") || all.Contains("credit") || h.Status == 402)
-                    friendly = "Sua conta da API está sem créditos/cota. Adicione saldo no painel do provedor (OpenAI: platform.openai.com > Billing) e tente de novo. Não é um erro do mod.";
+                    friendly = GbLang.T("Sua conta da API está sem créditos/cota. Adicione saldo no painel do provedor (OpenAI: platform.openai.com > Billing) e tente de novo. Não é um erro do mod.",
+                                         "Your API account has no credits/quota left. Add funds in the provider's dashboard (OpenAI: platform.openai.com > Billing) and try again. It is not a mod error.");
                 else if (h.Status == 429)
-                    friendly = "Muitas requisições seguidas (limite de taxa da API). Espere alguns segundos e tente de novo.";
+                    friendly = GbLang.T("Muitas requisições seguidas (limite de taxa da API). Espere alguns segundos e tente de novo.", "Too many requests in a row (API rate limit). Wait a few seconds and try again.");
                 else if (h.Status == 404 && (local || all.Contains("pull")) && all.Contains("not found"))
-                    return "O modelo " + model + " não foi baixado. Rode: ollama pull " + model + " (Ollama: https://ollama.com/download). O Ollama não precisa de chave de API.";
+                    return GbLang.F("O modelo {0} não foi baixado. Rode: ollama pull {0} (Ollama: https://ollama.com/download). O Ollama não precisa de chave de API.",
+                                     "The model {0} is not downloaded. Run: ollama pull {0} (Ollama: https://ollama.com/download). Ollama needs no API key.", model);
                 else if ((h.Status == 401 || h.Status == 403) && string.IsNullOrEmpty(key))
-                    friendly = "Falta a chave da API: este servidor (" + HostOf(baseUrl) + ") pede \"api_key\" no config.json. Ou use o Ollama local (padrão; veja a página da Oficina). " +
-                               "(EN: Missing API key in config.json, or use local Ollama.)";
+                    friendly = GbLang.F("Falta a chave da API: este servidor ({0}) pede \"api_key\" no config.json. Ou use o Ollama local (padrão; veja a página da Oficina).",
+                                         "Missing API key: this server ({0}) asks for \"api_key\" in config.json. Or use local Ollama (the default; see the Workshop page).", HostOf(baseUrl));
                 else if (h.Status == 401 || h.Status == 403)
-                    friendly = "Chave da API inválida, ausente ou sem permissão. Confira \"api_key\" no config.json e clique em Recarregar config.";
+                    friendly = GbLang.T("Chave da API inválida, ausente ou sem permissão. Confira \"api_key\" no config.json e clique em Recarregar config.", "API key invalid, missing or without permission. Check \"api_key\" in config.json and click Reload config.");
                 else if (h.Status == 404)
-                    friendly = "Modelo ou endereço (base_url) não encontrado. Confira \"model\" e \"base_url\" no config.json.";
+                    friendly = GbLang.T("Modelo ou endereço (base_url) não encontrado. Confira \"model\" e \"base_url\" no config.json.", "Model or address (base_url) not found. Check \"model\" and \"base_url\" in config.json.");
                 else if (h.Status >= 500)
-                    friendly = "O servidor da API está com problemas agora. Tente de novo daqui a pouco.";
+                    friendly = GbLang.T("O servidor da API está com problemas agora. Tente de novo daqui a pouco.", "The API server is having problems right now. Try again in a little while.");
                 else
-                    friendly = "A API recusou o pedido.";
+                    friendly = GbLang.T("A API recusou o pedido.", "The API refused the request.");
                 return friendly + " [HTTP " + h.Status + (code.Length > 0 ? ", " + code : "") + ": " + msg + "]";
             }
             return e.GetType().Name + ": " + e.Message;

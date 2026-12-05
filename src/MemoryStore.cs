@@ -49,6 +49,8 @@ namespace WorldfallAIChat
         [JsonProperty("god_name")] public string GodName;                     // v0.7.8: God's name told to a unit with no religion
         [JsonProperty("god_name_old")] public string GodNameOld;
         [JsonProperty("god_name_year")] public int GodNameYear;
+        [JsonProperty("god_revealed")] public bool GodRevealed;               // v0.8.4 (item 6): God revealed himself to this being
+        [JsonProperty("god_revealed_year")] public int GodRevealedYear = -1;
         [JsonProperty("offer_asked")] public string OfferAsked;               // v0.8.2 (K): "temple" / "book" the NPC last asked God about
         [JsonProperty("offer_asked_year")] public int OfferAskedYear;
         [JsonProperty("prophet_of")] public string ProphetOf;                 // v7: religion name if the god made this unit a prophet
@@ -176,7 +178,7 @@ namespace WorldfallAIChat
                       $"at most {maxChars} characters (3-5 short sentences). Merge the old memory with the new facts. Keep only what matters: who talked to them, " +
                       "requests, promises, names, feelings, events. FORBIDDEN: copying dialogue, 'Name: line' format, bracketed years, headers (like 'MEMORY'), lists. " +
                       "The voice from the sky is 'God'; do not invent another name unless he gave one. " +
-                      (auto ? "Use the language the conversation mostly uses. " : $"Write ONLY in {cfg.ReplyLanguage.Trim()}. ") +
+                      (auto ? "Use the language the conversation mostly uses. " : $"Write ONLY in {PromptBuilder.ReplyLanguageName(cfg) ?? "English"}. ") +
                       "Output only the summary." + (strict ? " WARNING: the previous attempt had the wrong format. Write just 3 prose sentences, no quoted lines." : "");
                 string user = (pt ? "Memória antiga: " : "Old memory: ") + (string.IsNullOrWhiteSpace(existing) ? (pt ? "(nenhuma)" : "(none)") : existing) +
                               (pt ? "\n\nFatos novos (não copie, resuma):\n" : "\n\nNew facts (do not copy, summarize):\n") + sb;

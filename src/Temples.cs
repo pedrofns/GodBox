@@ -179,7 +179,7 @@ namespace WorldfallAIChat
                     }
                     string why = st == null ? "não há templo" : st == "em obra" ? "o templo ainda está em construção" : "a cidade não existe mais";
                     Main.LogInfo("[GodBox] TEMPLE deadline for " + o.CityName + ": EXPIRED in year " + year + " (" + why + ").");
-                    try { ChatWindow.Toast("Prazo do templo vencido em " + o.CityName + ": " + why); } catch { }
+                    try { ChatWindow.Toast(GbLang.T("Prazo do templo vencido em ", "Temple deadline passed in ") + o.CityName + ": " + why); } catch { }
                     if (npc != null) try { Rumors.Deliver(npc, "O prazo de Deus para o templo em " + o.CityName + " acabou: " + why + "."); } catch { }
                     if (o.Penalty == "curse" && npc != null)
                     {
@@ -248,7 +248,7 @@ namespace WorldfallAIChat
                     Main.LogInfo("[GodBox] DEADLINE for " + t.ProphetName + ": EXPIRED in year " + year + " with no conversion since year " + t.MadeYear + "; curse " + res.Outcome + " (" + string.Join("; ", res.Changes) + ").");
                     try { Rumors.Add(p.city, "Deus amaldiçoou o profeta " + t.ProphetName + " por não converter ninguém no prazo"); } catch { }
                     try { Rumors.Deliver(p, "O prazo de Deus acabou e você não converteu ninguém: Deus cumpriu a ameaça e " + (res.Outcome == "feito" ? "amaldiçoou você." : "tentou amaldiçoar você, mas a maldição não pegou.")); } catch { }
-                    try { ChatWindow.Toast("Prazo vencido: Deus amaldiçoou o profeta " + t.ProphetName + (res.Outcome == "feito" ? "" : " (não pegou)")); } catch { }
+                    try { ChatWindow.Toast(GbLang.T("Prazo vencido: Deus amaldiçoou o profeta ", "Deadline passed: God cursed the prophet ") + t.ProphetName + (res.Outcome == "feito" ? "" : GbLang.T(" (não pegou)", " (it did not take)"))); } catch { }
                 }
                 MemoryStore.SaveGod();
             }

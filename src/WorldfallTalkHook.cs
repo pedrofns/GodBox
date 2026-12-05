@@ -72,7 +72,7 @@ namespace WorldfallAIChat
                 if (cfg == null || !cfg.WorldfallMenuOption || !(__result is IList list) || __0 == null) return;
                 var conv = __0;
                 Action act = () => OnOptionPicked(conv);
-                string label = string.IsNullOrWhiteSpace(cfg.WorldfallMenuLabel) ? "Conversa livre (IA)" : cfg.WorldfallMenuLabel;
+                string label = string.IsNullOrWhiteSpace(cfg.WorldfallMenuLabel) ? GbLang.T("Conversa livre (IA)", "Free talk (AI)") : cfg.WorldfallMenuLabel;
                 object choice = Activator.CreateInstance(_choice, All, null, new object[] { label, act, Enum.ToObject(_tone, 0) }, null);
                 int index = 0;
                 if (string.Equals(cfg.WorldfallMenuPosition, "before_goodbye", StringComparison.OrdinalIgnoreCase))
@@ -195,11 +195,38 @@ namespace WorldfallAIChat
             catch (Exception e) { Main.LogWarning("[GodBox] could not patch Worldfall OnGUIBody: " + e.Message); }
         }
 
-        static void OnGuiBodyPostfix()
+        // v0.8.5: Worldfall 0.9.9+ sets useGUILayout = false on WorldBoxMod (Awake), so its OnGUI never gets the Layout
+        // event. Our panel is built with GUILayout, and without a Layout pass every Repaint threw "Getting control 0's
+        // position in a group with only 0 controls" and the chat never showed. Turn layout back on only while our chat
+        // is open, and give Worldfall its own setting back when it closes.
+        static UnityEngine.MonoBehaviour _layoutHost;
+        static bool _layoutForced;
+
+        static void OnGuiBodyPostfix(object __instance)
         {
-            if (!ChatWindow.IsOpen) return;
+            var host = __instance as UnityEngine.MonoBehaviour;
+            if (!ChatWindow.IsOpen)
+            {
+                if (_layoutForced) RestoreLayout();
+                return;
+            }
+            if (host != null && !host.useGUILayout)
+            {
+                host.useGUILayout = true;   // takes effect from the next frame's events
+                _layoutHost = host; _layoutForced = true;
+                Main.LogInfo("[GodBox] Worldfall has IMGUI layout off (useGUILayout = false): turned it on while the chat is open.");
+            }
             try { ChatWindow.Instance?.DrawHosted(); }
             catch (Exception e) { Main.LogError("[GodBox] hosted draw failed: " + e.Message); }
+        }
+
+        static void RestoreLayout()
+        {
+            _layoutForced = false;
+            try { if (_layoutHost != null) _layoutHost.useGUILayout = false; }
+            catch (Exception e) { Main.LogWarning("[GodBox] could not restore Worldfall's useGUILayout: " + e.Message); }
+            _layoutHost = null;
+            Main.LogInfo("[GodBox] chat closed: Worldfall's IMGUI layout back off.");
         }
 
         static void MenuOpenPostfix(ref bool __result)

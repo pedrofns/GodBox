@@ -18,7 +18,7 @@ namespace WorldfallAIChat
         public static bool Visible;
         /// <summary>Game/Worldfall input is only blocked while the window is open AND confirmed visible,
         /// so a window that never shows can never lock the player out.</summary>
-        public static bool BlockGameInput => ((IsOpen && Visible) || GodFaithWindow.IsOpen) && Main.Cfg != null && Main.Cfg.BlockGameInputWhileTyping;   // v0.7.9 + religion window
+        public static bool BlockGameInput => ((IsOpen && Visible) || GodFaithWindow.IsOpen || HelpWindow.IsOpen) && Main.Cfg != null && Main.Cfg.BlockGameInputWhileTyping;   // v0.7.9 + religion window
 
         int _openedFrame, _lastRepaintFrame;
         object _pendingWorldfallConv;     // Worldfall conversation to close once our window is visible
@@ -44,7 +44,8 @@ namespace WorldfallAIChat
         Vector2 _scroll;
         Rect _rect = new Rect(40, 60, 520, 460);
         GUIStyle _wrap, _npcStyle, _youStyle, _small, _err;
-        const string InputName = "aidlg_input";
+        const string InputName = ChatFocus084.InputName;   // v0.8.4 fix: unique name (older copies/forks used "aidlg_input"/"npcchat_input")
+        bool _typedSinceOpen; float _nextFocusErrLog; int _focusTakes;
         static readonly Regex LeadingTag = new Regex(@"^\s*\[[^\]]{0,80}\]\s*");
 
         void Update()
@@ -66,7 +67,7 @@ namespace WorldfallAIChat
                     if (IsOpen) { Main.LogInfo("[GodBox] closed with " + cfg.Hotkey + "."); Close(); return; }
                     if (!GameInputFieldFocused()) Open();
                 }
-                if (IsOpen) CollectTyped();
+                if (IsOpen && Time.frameCount - _openedFrame > 1) CollectTyped();   // v0.8.4 fix: the opening key is never typed into the box
                 if (IsOpen)
                 {
                     // Watchdog: the window must be drawn within ~1 s of opening and keep being drawn; otherwise give input back.
@@ -74,7 +75,7 @@ namespace WorldfallAIChat
                     {
                         Main.LogError("[GodBox] the chat window was never drawn (another GUI on top?). Closing it and releasing input.");
                         Close();
-                        ShowToast("Não foi possível mostrar a janela de conversa. Veja o Player.log.");
+                        ShowToast(GbLang.T("Não foi possível mostrar a janela de conversa. Veja o Player.log.", "Could not show the chat window. See Player.log."));
                         return;
                     }
                     if (Visible && Time.frameCount - _lastRepaintFrame > 120)
@@ -100,7 +101,7 @@ namespace WorldfallAIChat
                 ForceRelease();
             }
             if (IsOpen && _npc != null && !Alive(_npc) && !_waiting)
-                _status = "Esta unidade morreu. (This unit is dead.)";
+                _status = GbLang.T("Esta unidade morreu.", "This unit is dead.");
         }
 
         void LateUpdate() => KeepCursorFree();
@@ -128,6 +129,8 @@ namespace WorldfallAIChat
             var a = PossessedRaw();
             return Avatar.IsAvatar(a) ? null : a;
         }
+        public static Actor PossessedNow() => PossessedRaw();   // v0.8.3: prayers skip the possessed body
+        public Actor TalkingTo => _npc;
         static Actor PossessedRaw()
         {
             try { return ControllableUnit.isControllingUnit() ? ControllableUnit.getControllableUnit() : null; } catch { return null; }
@@ -141,6 +144,8 @@ namespace WorldfallAIChat
                 if (sel != null && sel != you && Alive(sel)) return sel;
             }
             catch { }
+            // v0.8.4 (log bug e): God with nothing selected while a devotee prays -> talk to the praying devotee
+            if (you == null) { try { var pr = Prayers.Active; if (pr != null && Alive(pr.Npc)) { Main.LogInfo("[GodBox] no unit selected: opening the chat with the praying devotee " + SafeName(pr.Npc) + "."); return pr.Npc; } } catch { } }
             if (you == null) return null;
             // possessing (e.g. Worldfall first person): talk to the nearest other creature
             Actor best = null;
@@ -169,7 +174,7 @@ namespace WorldfallAIChat
 
         public void OpenWith(Actor npc, Actor you)
         {
-            if (npc == null || !Alive(npc)) { ShowToast("Esta unidade não está disponível."); Main.LogWarning("[GodBox] target unit is gone; not opening."); return; }
+            if (npc == null || !Alive(npc)) { ShowToast(GbLang.T("Esta unidade não está disponível.", "This unit is not available.")); Main.LogWarning("[GodBox] target unit is gone; not opening."); return; }
             if (IsOpen) Close();
             _forcedNpc = npc; _forcedYou = you;
             Open();
@@ -202,12 +207,14 @@ namespace WorldfallAIChat
 
         public void Open()
         {
+            // v0.8.4 fix: one window only. F3 and the Conversar button on the same frame open it once, not twice.
+            if (IsOpen && Time.frameCount - _openedFrame <= 1) { Main.LogInfo("[GodBox] open ignored: the chat was opened this frame already."); return; }
             try { OpenInner(); }
             catch (Exception e)
             {
                 Main.LogError("[GodBox] opening the chat failed: " + e);
                 ForceRelease();
-                ShowToast("Erro ao abrir a conversa. Veja o Player.log.");
+                ShowToast(GbLang.T("Erro ao abrir a conversa. Veja o Player.log.", "Error opening the chat. See Player.log."));
             }
         }
 
@@ -224,19 +231,20 @@ namespace WorldfallAIChat
             if (_npc == null)
             {
                 _status = _you != null
-                    ? "Ninguém por perto. Chegue mais perto de alguém ou selecione uma unidade."
-                    : "Selecione uma unidade primeiro (clique nela) e aperte " + Main.Cfg.Hotkey + ".";
+                    ? GbLang.T("Ninguém por perto. Chegue mais perto de alguém ou selecione uma unidade.", "Nobody nearby. Get closer to someone or select a unit.")
+                    : GbLang.T("Selecione uma unidade primeiro (clique nela) e aperte ", "Select a unit first (click it) and press ") + Main.Cfg.Hotkey + ".";
                 ShowToast(_status);
                 Main.LogInfo("[GodBox] no target to talk to; not opening.");
                 return;
             }
             _mem = MemoryStore.Get(_npc);
             _status = string.IsNullOrWhiteSpace(Main.Cfg.ApiKey) && Main.Cfg.BaseUrl.Contains("openai.com")
-                ? "Falta a chave da API: cole em \"api_key\" no arquivo " + Main.Cfg.FilePath + " e clique em Recarregar config."
+                ? GbLang.T("Falta a chave da API: cole em \"api_key\" no arquivo ", "Missing API key: paste it in \"api_key\" in the file ") + Main.Cfg.FilePath + GbLang.T(" e clique em Recarregar config.", " and click Reload config.")
                 : "";
             _countedThisSession = false;
-            _askedOffer = null; _askedOfferNpc = null; _offerHinted = false;   // v0.8.2 (K): once per conversation
+            _askedOffer = null; _askedOfferNpc = null; _offerHinted = false; _offerHintKind = null;   // v0.8.2 (K): once per conversation
             _input = "";
+            string rivalWarn = ChatRivals.OnOpen(ref _rect);   // v0.8.4 fix: another chat mod opens on the same key -> warn and don't stack the windows
             ArmFocus(_forcedOpenPath ?? "open");
             _scroll.y = float.MaxValue;
             Visible = false;
@@ -246,6 +254,23 @@ namespace WorldfallAIChat
             IsOpen = true;
             UnitHold.Begin(_npc, _you);
             _pending = null; _choice = null; _queuedClick = null;
+            try
+            {   // v0.8.3 (item 4): God opens the chat with a praying devotee -> the prayer is a pending offer (sim/não); nothing happens before "sim"
+                var pr = Prayers.Active;
+                if (_you == null && pr != null && pr.Npc == _npc)
+                {
+                    bool ptp = GbLang.IsPt;
+                    string line = Prayers.PrayerLine(pr, PromptBuilder.LanguagePortuguese(Main.Cfg));
+                    if (_mem.Turns.Count == 0 || _mem.Turns[_mem.Turns.Count - 1].Text != line)
+                        _mem.Turns.Add(new StoredTurn { Role = "assistant", Text = line, Year = Main.CurrentYear(), Speaker = SafeName(_npc) });
+                    _pending = new PendingOffer { Req = new WorldfallActions.Request { Id = "prayer", Target = pr.Need, GodDecided = true }, Kind = "prayer",
+                        Label = "atender a prece (" + Prayers.NeedPt(pr.Need) + ")", Terms = "Deus atende a prece de " + SafeName(_npc) + ": " + Prayers.NeedPt(pr.Need), Npc = _npc, You = null };
+                    ShowToast(ptp ? "Prece: " + SafeName(_npc) + " pede " + Prayers.NeedPt(pr.Need) + ". Atender? (sim/não)" : "Prayer: " + SafeName(_npc) + " asks for " + Prayers.NeedEn(pr.Need) + ". Grant it? (yes/no)", 8f);
+                    Main.LogInfo("[GodBox] PRAYER: chat opened with the praying devotee; pending sim/não for " + pr.Need + ".");
+                }
+            }
+            catch (Exception pe) { Main.LogWarning("[GodBox] prayer pending: " + pe.Message); }
+            if (rivalWarn != null) ShowToast(rivalWarn, 12f);
             WorldPause.Begin(Main.Cfg);
             _forcedOpenPath = null;
             Main.LogInfo("[GodBox] chat opened with " + SafeName(_npc) + (_you != null ? " (you are " + SafeName(_you) + ")" : " (god voice)") + "; waiting for the window to be drawn.");
@@ -269,7 +294,9 @@ namespace WorldfallAIChat
         {
             _arrived = who; _arrivedUntil = Time.unscaledTime + 600f;
             string n = SafeName(who);
-            Toast(n + " chegou até " + SafeName(dest) + ". Abra o chat e clique em \"Falar com " + n + "\" (ou selecione " + n + " e aperte " + (Main.Cfg?.Hotkey ?? "F3") + ").");
+            Toast(GbLang.IsPt
+                ? n + " chegou até " + SafeName(dest) + ". Abra o chat e clique em \"Falar com " + n + "\" (ou selecione " + n + " e aperte " + (Main.Cfg?.Hotkey ?? "F3") + ")."
+                : n + " reached " + SafeName(dest) + ". Open the chat and click \"Talk to " + n + "\" (or select " + n + " and press " + (Main.Cfg?.Hotkey ?? "F3") + ").");
         }
 
         public static void Toast(string s)
@@ -290,7 +317,7 @@ namespace WorldfallAIChat
         {
             string text = (_input ?? "").Trim();
             if (text.Length == 0 || _waiting || _npc == null) return;
-            if (!Alive(_npc)) { _status = "Esta unidade morreu."; return; }
+            if (!Alive(_npc)) { _status = GbLang.T("Esta unidade morreu.", "This unit is dead."); return; }
             var cfg = Main.Cfg;
             var npc = _npc; var you = _you ?? PossessedUnit(); var mem = _mem;
             if (you == npc) you = null;
@@ -332,7 +359,7 @@ namespace WorldfallAIChat
                     {
                         _choice = null;
                         Main.LogInfo("[GodBox] ACTION " + pc.Req.Id + ": choice cancelled by the player.");
-                        ShowToast("Cancelado: " + pc.Label);
+                        ShowToast(GbLang.T("Cancelado: ", "Cancelled: ") + pc.Label);
                         Reply(cfg, npc, you, mem, userTurn, text, year, npcName,
                             pt ? "O jogador CANCELOU o pedido (" + pc.Label + "). NADA foi feito. Não pergunte de novo e não prometa nada." : "The player cancelled (" + pc.Label + "). Nothing was done.", true);
                         return;
@@ -369,15 +396,16 @@ namespace WorldfallAIChat
                 if (p.Npc == npc && p.You == you && Alive(npc))
                 {
                     string f = NativeActions.Fold(text);
-                    bool yes = ConfirmRx.IsMatch(f) && !DeclineRx.IsMatch(f);
+                    bool yes = IsYesF(f) && !IsNoF(f);
+                    if (!yes && p.Kind == "prayer" && SafetyRules084.GrantsPrayer(text)) { yes = true; Main.LogInfo("[GodBox] PRAYER: \"" + text + "\" counted as yes."); }   // v0.8.4 (item 11): "eu te abençoo" answers the prayer
                     // v0.7.8: repeating the same order ("ataque", "faça", "execute", or the same action + same target) confirms it
-                    if (!yes && !DeclineRx.IsMatch(f) && (ImperativeYes(f) || RepeatsRequest(p.Req, text, f, npc, BuildAvail(cfg, npc, you)))
+                    if (!yes && !IsNoF(f) && (ImperativeYes(f) || RepeatsRequest(p.Req, text, f, npc, BuildAvail(cfg, npc, you)))
                         && (p.Req.Id != "kill" || SafetyRules.KillOrderedNow(text)))
                     {
                         yes = true;
                         Main.LogInfo("[GodBox] ACTION " + p.Req.Id + ": the order was repeated while pending; counted as confirmation.");
                     }
-                    if (yes && p.Req.Id == "kill" && !ConfirmRx.IsMatch(f) && !SafetyRules.KillOrderedNow(text)) yes = false;   // v0.7.8 kill hard gate
+                    if (yes && p.Req.Id == "kill" && !IsYesF(f) && !SafetyRules.KillOrderedNow(text)) yes = false;   // v0.7.8 kill hard gate
                     if (yes)
                     {
                         p.Req.Confirms++;
@@ -385,7 +413,7 @@ namespace WorldfallAIChat
                         {   // v0.7.6: own-city rebellion is irreversible: ask once more
                             _pending = p;
                             Main.LogInfo("[GodBox] ACTION " + p.Req.Id + ": first confirmation; asking for the second one.");
-                            ShowToast("Confirme DE NOVO (irreversível): " + p.Label + " (sim/não)", 6f);
+                            ShowToast(GbLang.T("Confirme DE NOVO (irreversível): ", "Confirm AGAIN (irreversible): ") + p.Label + GbLang.T(" (sim/não)", " (yes/no)"), 6f);
                             Reply(cfg, npc, you, mem, userTurn, text, year, npcName,
                                 pt ? "PRIMEIRA confirmação recebida, mas NADA FOI FEITO AINDA. Termos: " + p.Terms + ". Isso é IRREVERSÍVEL: reaja (resistência, espanto ou lamento, conforme seu jeito) e peça a SEGUNDA confirmação (sim/não). Não diga que já está começando nem preparando nada."
                                    : "FIRST confirmation received, NOTHING done yet. Terms: " + p.Terms + ". IRREVERSIBLE: react and ask for the SECOND confirmation (yes/no).", true,
@@ -403,25 +431,43 @@ namespace WorldfallAIChat
                         AfterAction(res, cfg, npc, you, mem, userTurn, text, year, npcName, note2);
                         return;
                     }
-                    if (DeclineRx.IsMatch(f))
+                    if (IsNoF(f))
                     {
                         Main.LogInfo("[GodBox] ACTION " + p.Req.Id + ": cancelled by the player.");
-                        ShowToast("Oferta cancelada: " + p.Label);
+                        if (p.Kind == "prayer") Prayers.Declined(npc);
+                        ShowToast(GbLang.T("Oferta cancelada: ", "Offer cancelled: ") + p.Label);
                         Reply(cfg, npc, you, mem, userTurn, text, year, npcName,
                             pt ? "O jogador RECUSOU/cancelou a oferta pendente (" + p.Label + "). Nada foi feito no jogo." : "The player declined the pending offer (" + p.Label + "). Nothing was done.", true);
                         return;
                     }
+                    if (p.Kind == "prayer" && Prayers.Active != null && Prayers.Active.Npc == npc)
+                    {   // v0.8.3: a prayer keeps waiting for sim/não while God talks about something else
+                        _pending = p;
+                        Main.LogInfo("[GodBox] PRAYER: God said something else; the prayer still waits for sim/não.");
+                        carry = pt ? "Você (o personagem) ainda espera a resposta de Deus à sua prece (" + Prayers.NeedPt(Prayers.Active.Need) + "). Nada foi concedido ainda." : "You (the character) still await God's answer to your prayer (" + Prayers.NeedEn(Prayers.Active.Need) + "). Nothing was granted yet.";
+                    }
+                    else {
                     Main.LogInfo("[GodBox] ACTION " + p.Req.Id + ": pending offer dropped (player said something else).");
                     carry = pt ? "A oferta pendente anterior (" + p.Label + ") foi deixada de lado: o jogador não confirmou. Nada foi feito." : "The earlier pending offer (" + p.Label + ") lapsed: not confirmed. Nothing was done.";
+                    }
                 }
             }
 
+            // v0.8.3 (item 3): a possessed body is only that person; a claim of godhood is not believed
+            if (you != null && !Avatar.IsAvatar(you) && SafetyRules083.ClaimsGodhood(text))
+            {
+                Main.LogInfo("[GodBox] possessed body " + SafeName(you) + " claimed to be God: no God identity or powers while possessing; the NPC does not believe it.");
+                carry = Join(carry, PromptBuilder.CodeEnglish(cfg)
+                    ? "NOTE: " + SafeName(you) + " claims to be God, but is only an ordinary person of this world with no powers. You do not believe it (madness, blasphemy or a joke). Nothing happened."
+                    : "NOTA: " + SafeName(you) + " diz ser Deus, mas é só uma pessoa comum do mundo, sem poder nenhum. Você NÃO acredita (acha loucura, blasfêmia ou piada). Nada aconteceu.");
+            }
             // v0.7.6 (E): the god voice reveals its name ("me chamem de X") -> that religion's god name; no other action this turn
             // v0.8.0 (fix 1): also when God speaks through the Avatar; flexible "me chame agora de X" / "pode me chamar de X" / "meu nome agora é X"
             if (you == null || Avatar.IsAvatar(you))
             {
                 string godNote = null;
                 try { godNote = Gods.TryRename(text, npc, pt, mem); } catch (Exception e) { Main.LogWarning("[GodBox] god rename failed: " + e.Message); }
+                try { if (SafetyRules084.IsGodReveal(text)) Gods.MarkRevealed(npc, mem); } catch { }   // v0.8.4 (item 6): "eu sou teu Deus"
                 if (godNote != null) { Main.LogInfo("[GodBox] set_god_name shortcut (before the classifier)."); Reply(cfg, npc, you, mem, userTurn, text, year, npcName, Join(carry, godNote), true); return; }
                 if (SafetyRules.AsksOwnName(text))
                 {   // "qual o meu nome?" asked by God = God's current name for this NPC's religion
@@ -518,7 +564,7 @@ namespace WorldfallAIChat
                         string rTerms = npcName + " deixa de ser " + GodOrders082.ProphetWord(npc) + " de Deus e perde os dons divinos (abençoado, escolhido, saúde divina, imortalidade)";
                         _pending = new PendingOffer { Req = rreq, Kind = "revoke", Label = rLabel, Terms = rTerms, Npc = npc, You = you };
                         Main.LogInfo("[GodBox] ACTION revoke_prophet: pending confirmation (" + rTerms + ").");
-                        ShowToast("Aguardando confirmação: " + rLabel + " (responda sim/não)");
+                        ShowToast(GbLang.T("Aguardando confirmação: ", "Waiting for confirmation: ") + rLabel + GbLang.T(" (responda sim/não)", " (answer yes/no)"));
                         Reply(cfg, npc, you, mem, userTurn, text, year, npcName, Join(carry,
                             "Deus disse que você não é mais " + GodOrders082.ProphetWord(npc) + " dele. NADA FOI FEITO AINDA: termos reais: " + rTerms + ". Aceite a vontade de Deus (com dor ou humildade, conforme seu jeito), sem discutir, e TERMINE perguntando se ele confirma (sim/não)."), true,
                             null, ConfirmGuard(rreq, rLabel, npc, false));
@@ -552,7 +598,12 @@ namespace WorldfallAIChat
                         string pn = prophet != null ? SafeName(prophet) : (named ? char.ToUpper(carrier[0]) + carrier.Substring(1) : null);
                         string conv = "";
                         var rel = GodPowers.CurrentReligion();
-                        if (prophet != null && rel != null && npc.religion != rel && prophet != npc)
+                        if (prophet != null && rel != null && npc.religion != rel && prophet != npc && GodFaith.TrueRoots(npc))
+                        {   // v0.8.3 (item 2): 'true roots' never convert, not even by God's word
+                            Main.LogInfo("[GodBox] GOD WORD via prophet " + pn + " told to " + npcName + ": culture 'true roots' -> never converts.");
+                            conv = " Você tem RAÍZES VERDADEIRAS (traço real da sua cultura): ouve com respeito, mas NÃO troca de fé; continua convicto(a) da fé que já tem. Não diga que foi convencido(a) nem que passou a seguir essa fé.";
+                        }
+                        else if (prophet != null && rel != null && npc.religion != rel && prophet != npc)
                         {
                             float ch = Mathf.Clamp01(GodFaith.ConvertChance(npc, prophet, out string why) + 0.10f);
                             bool ok = UnityEngine.Random.value < ch;
@@ -618,7 +669,7 @@ namespace WorldfallAIChat
                         string ok = GodOrders082.OfferFor(npc, mem);
                         if (ok != null)
                         {
-                            _offerHinted = true;
+                            _offerHintKind = ok;   // v0.8.3: consumed only when the NPC really asks (or the code asks on a calm turn)
                             string cn = "?"; try { cn = npc.city.name; } catch { }
                             carry = Join(carry, ok == "temple"
                                 ? "SE couber naturalmente no fim da sua resposta (sem atrapalhar o que Deus disse agora), pergunte UMA vez a Deus se ele deseja que um templo seja erguido em " + cn + " (a cidade não tem templo). Só pergunte; não prometa nem diga que já começou."
@@ -666,6 +717,11 @@ namespace WorldfallAIChat
                     if (cfg.DebugLogPrompts) Main.LogInfo("[GodBox] classifier said: " + raw);
                 }
                 catch (Exception e) { Main.LogWarning("[GodBox] classifier parse failed: " + e.Message); }
+                if (req != null && req.Id == "make_prophet" && !SafetyRules083.MakeProphetAllowed(text))
+                {   // v0.8.3 (26/10: "Minha igreja, a verdade e o caminho" founded a religion): only when the player talks about a prophet
+                    Main.LogInfo("[GodBox] classifier said make_prophet, but the message does not mention a prophet/chosen one: ignored.");
+                    req = null;
+                }
                 if (you == null)
                     Main.LogInfo("[GodBox] god-voice classifier: " + (req?.Id ?? "nenhuma") + " (confiança " + (req == null || req.Confidence < 0 ? "?" : req.Confidence.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)) + ")" + (req != null && !string.IsNullOrEmpty(req.Target) ? " alvo=" + req.Target : ""));
                 Handle(req, avail, cfg, npc, you, mem, userTurn, text, year, npcName, carry, pt);
@@ -745,7 +801,7 @@ namespace WorldfallAIChat
             for (int i = 0; i < Ordinals.Length && i < opts.Count; i++)
                 foreach (var w in Ordinals[i])
                     if (Regex.IsMatch(f, @"(^|\W)" + Regex.Escape(w) + @"($|\W)")) return new List<NativeActions.ChoiceOpt> { opts[i] };
-            if (DeclineRx.IsMatch(f)) { cancel = true; return null; }
+            if (IsNoF(f)) { cancel = true; return null; }
             return null;
         }
 
@@ -790,7 +846,7 @@ namespace WorldfallAIChat
             string npcName, string note, bool pt)
         {
             _choice = pc;
-            ShowToast("Escolha: " + ChoiceNames(pc.C) + (pc.C.AllowAll ? (pc.C.Options.Count == 2 ? " ou Ambos" : " ou Todos") : "") + " (botões no chat)", 8f);
+            ShowToast(GbLang.T("Escolha: ", "Choose: ") + ChoiceNames(pc.C) + (pc.C.AllowAll ? (pc.C.Options.Count == 2 ? GbLang.T(" ou Ambos", " or Both") : GbLang.T(" ou Todos", " or All")) : "") + GbLang.T(" (botões no chat)", " (buttons in the chat)"), 8f);
             Main.LogInfo("[GodBox] ACTION " + pc.Req.Id + ": needs_choice (" + pc.C.What + ": " + OptionsLine(pc.C) + ").");
             string ask = ChoiceNames(pc.C) + (pc.C.AllowAll ? (pc.C.Options.Count == 2 ? " (ou ambos)" : " (ou todos)") : "");
             note = Join(note, pt
@@ -874,9 +930,19 @@ namespace WorldfallAIChat
             string what = null; try { what = NativeActions.ShortTerms(req, npc); } catch { }
             what = what ?? (label ?? req.Id).ToLowerInvariant();
             bool god = false; try { god = Instance != null && Instance._you == null; } catch { }
-            string q = god
+            bool en = false; try { en = PromptBuilder.CodeEnglish(Main.Cfg); } catch { }
+            if (en) { string we = null; try { we = NativeActions.Terms(req, npc, null, false); } catch { } what = we ?? req.Id.Replace('_', ' '); }
+            string rc = "en"; try { rc = GameLocale.ReplyCode(Main.Cfg); } catch { }   // v0.8.4 (multilanguage): the question in the reply language
+            string q = en
+                ? string.Format(Lang084.Ui(rc, god ? (second ? "Do you confirm AGAIN, my God (irreversible): {0}? (yes/no)" : "Do you confirm, my God: {0}? (yes/no)") : (second ? "Confirm AGAIN (irreversible): {0}? (yes/no)" : "Confirm: {0}? (yes/no)")), what)
+                : god
                 ? (second ? "Confirmas DE NOVO, meu Deus (irreversível): " : "Confirmas, meu Deus: ") + what + "? (sim/não)"
                 : (second ? "Confirma DE NOVO (irreversível): " : "Confirma: ") + what + "? (sim/não)";
+            if (en) return new ReplyGuard
+            {
+                IsChoice = false, Question = q,
+                Correction = "[SYSTEM CORRECTION, not the player's words] NOTHING was done yet: it is only an offer waiting for the player's yes. Say the terms in a few words and end with the confirmation question (\"" + q + "\"). Do NOT say it is starting or that you will do it. Reply with the new line only."
+            };
             return new ReplyGuard
             {
                 IsChoice = false, Question = q,
@@ -889,10 +955,13 @@ namespace WorldfallAIChat
         // ---------------------------------------------------------------------------------------------------
         class PendingOffer { public WorldfallActions.Request Req; public string Kind, Label, Terms; public Actor Npc, You; public int Years; public string Penalty; }
         // v0.8.2 (K): the proactive question this NPC asked God in this conversation ("temple"/"book"), and whether the hint was given
-        string _askedOffer; Actor _askedOfferNpc; bool _offerHinted;
+        string _askedOffer; Actor _askedOfferNpc; bool _offerHinted; string _offerHintKind;
         PendingOffer _pending;
 
         static readonly Regex ConfirmRx = new Regex(@"^\W*(sim|s|aceito|aceita|confirmo|confirmado|confirma|fechado|combinado|pode ser|pode|claro|com certeza|tenho certeza|certeza|ok|okay|ta|ta bom|esta bem|beleza|vamos|vamos la|quero|faca|faca isso|faz|manda ver|isso|exato|positivo|de acordo|yes|yeah|yep|sure|deal|do it)\b", RegexOptions.CultureInvariant);
+        // v0.8.4 (multilanguage): also the plain yes/no of the game's language (sí, ja, oui, да, 是 / no, nein, non, нет, 不)
+        static bool IsYesF(string f) => ConfirmRx.IsMatch(f) || Lang084.IsYes(GbLang.GameCode(), f);
+        static bool IsNoF(string f) => DeclineRx.IsMatch(f) || Lang084.IsNo(GbLang.GameCode(), f);
         static readonly Regex DeclineRx = new Regex(@"^\W*(nao|n|nem|desisto|esquece|esqueca|cancela|cancelar|cancele|melhor nao|deixa pra la|deixa|nunca|negativo|recuso|no|nope|cancel|never mind)\b", RegexOptions.CultureInvariant);
 
         /// <summary>v0.8.2: build_temple offer (C3 flow; F5 default = the NPC's own city; F6 honest finished/under construction).</summary>
@@ -921,7 +990,7 @@ namespace WorldfallAIChat
             if (years > 0) tTerms += "; prazo de Deus: pronto até o ano " + (Main.CurrentYear() + years) + (penalty == "curse" ? ", sob pena de maldição" : "");
             _pending = new PendingOffer { Req = treq, Kind = "temple", Label = tLabel, Terms = tTerms, Npc = npc, You = you, Years = years, Penalty = penalty };
             Main.LogInfo("[GodBox] ACTION build_temple: pending confirmation (" + tTerms + ").");
-            ShowToast("Aguardando confirmação: " + tLabel + " (responda sim/não)");
+            ShowToast(GbLang.T("Aguardando confirmação: ", "Waiting for confirmation: ") + tLabel + GbLang.T(" (responda sim/não)", " (answer yes/no)"));
             Reply(cfg, npc, you, mem, userTurn, text, year, npcName, Join(carry,
                 "OFERTA PENDENTE: " + tLabel + " — termos reais: " + tTerms + ". NADA FOI FEITO AINDA. Você aceita se Deus confirmar. Diga os termos em poucas palavras (sem inventar valores) e TERMINE com a pergunta de confirmação dirigida a Deus (sim/não). NÃO diga que já está construindo."), true,
                 null, ConfirmGuard(treq, tLabel, npc, false));
@@ -946,7 +1015,7 @@ namespace WorldfallAIChat
             string bTerms = npcName + " escreve um livro (o tipo é escolhido pelo jogo e leva a religião de " + npcName + "); o livro fica guardado em " + cn + " e quem o ler pode se converter, como no jogo";
             _pending = new PendingOffer { Req = breq, Kind = "book", Label = bLabel, Terms = bTerms, Npc = npc, You = you };
             Main.LogInfo("[GodBox] ACTION write_book: pending confirmation (" + bTerms + ").");
-            ShowToast("Aguardando confirmação: " + bLabel + " (responda sim/não)");
+            ShowToast(GbLang.T("Aguardando confirmação: ", "Waiting for confirmation: ") + bLabel + GbLang.T(" (responda sim/não)", " (answer yes/no)"));
             Reply(cfg, npc, you, mem, userTurn, text, year, npcName, Join(carry,
                 "OFERTA PENDENTE: " + bLabel + " — termos reais: " + bTerms + ". NADA FOI ESCRITO AINDA. Diga em poucas palavras que escreverá se Deus confirmar e TERMINE perguntando a Deus (sim/não). NÃO diga que já escreveu."), true,
                 null, ConfirmGuard(breq, bLabel, npc, false));
@@ -962,6 +1031,7 @@ namespace WorldfallAIChat
                 : kind == "revoke" ? GodOrders082.RevokeProphet(npc)   // v0.8.2 (F2)
                 : kind == "book" ? GodOrders082.WriteBook(npc)          // v0.8.2 (K)
                 : kind == "god" ? GodPowers.Execute(npc, you, req, cfg)
+                : kind == "prayer" ? Prayers.Grant(npc, req, cfg)       // v0.8.3 (item 4): only after God said yes
                 : kind == "native" ? NativeActions.Execute(npc, you, req, cfg)
                 : WorldfallActions.Execute(npc, you, req, false);
             Main.LogInfo(WorldfallActions.LogLine(res));
@@ -1203,7 +1273,7 @@ namespace WorldfallAIChat
                     var offer = new PendingOffer { Req = req, Kind = kind, Label = label, Terms = terms, Npc = npc, You = you };
                     _pending = offer;
                     Main.LogInfo("[GodBox] ACTION " + req.Id + ": pending confirmation (" + terms + ").");
-                    ShowToast("Aguardando confirmação: " + label + " (responda sim/não)");
+                    ShowToast(GbLang.T("Aguardando confirmação: ", "Waiting for confirmation: ") + label + GbLang.T(" (responda sim/não)", " (answer yes/no)"));
                     note = Join(note, pt
                         ? "OFERTA PENDENTE: " + label + (string.IsNullOrEmpty(terms) ? "" : " — termos reais: " + terms) + ". NADA FOI FEITO AINDA. " +
                           "DECISÃO DO JOGO: você ACEITA cumprir isso se o jogador confirmar (a recusa já foi decidida pelo jogo e NÃO aconteceu). Não diga que se recusa nem que \"não vai acontecer\"; pode hesitar ou alertar, mas aceite. " +
@@ -1217,7 +1287,7 @@ namespace WorldfallAIChat
                         {
                             _pending = null;
                             Main.LogInfo("[GodBox] ACTION " + req.Id + ": pending offer CANCELLED (the reply refused in words).");
-                            ShowToast("Oferta cancelada: " + SafeName(npc) + " recusou.");
+                            ShowToast(GbLang.T("Oferta cancelada: ", "Offer cancelled: ") + SafeName(npc) + GbLang.T(" recusou.", " refused."));
                         }
                     }, ConfirmGuard(req, label, npc, false));
                     return;
@@ -1243,7 +1313,7 @@ namespace WorldfallAIChat
                 mem.Turns.Add(new StoredTurn { Role = "assistant", Text = "(" + npcName + " caiu sem vida.)", Year = year, Speaker = npcName });
                 mem.LastTalkYear = year;
                 MemoryStore.Save(mem);
-                _status = "Esta unidade morreu.";
+                _status = GbLang.T("Esta unidade morreu.", "This unit is dead.");
                 return;
             }
             Reply(cfg, npc, you, mem, userTurn, text, year, npcName, note, true);
@@ -1253,9 +1323,10 @@ namespace WorldfallAIChat
 
         static string ActionToast(WorldfallActions.Result r)
         {
-            string o = r.Outcome == "feito" ? "feito" : r.Outcome == "recusado" ? "recusado" : r.Outcome == "sem_efeito" ? "não aconteceu"
-                : r.Outcome == "em_andamento" ? "em andamento" : r.Outcome == "previa" ? "aguardando confirmação" : "falhou";
-            return "Ação: " + r.Pt + " — " + o + (string.IsNullOrEmpty(r.Reason) ? "" : " (" + SafetyRules.CleanResultText(r.Reason) + ")");   // v0.8.1 (B12): no arrow, no seconds
+            bool p = GbLang.IsPt;   // v0.8.3: UI language (the reason text itself stays as the game/action wrote it)
+            string o = r.Outcome == "feito" ? (p ? "feito" : "done") : r.Outcome == "recusado" ? (p ? "recusado" : "refused") : r.Outcome == "sem_efeito" ? (p ? "não aconteceu" : "did not happen")
+                : r.Outcome == "em_andamento" ? (p ? "em andamento" : "in progress") : r.Outcome == "previa" ? (p ? "aguardando confirmação" : "waiting for confirmation") : (p ? "falhou" : "failed");
+            return (p ? "Ação: " + r.Pt : "Action: " + (string.IsNullOrEmpty(r.En) ? r.Pt : r.En)) + " — " + o + (string.IsNullOrEmpty(r.Reason) ? "" : " (" + SafetyRules.CleanResultText(r.Reason) + ")");   // v0.8.1 (B12): no arrow, no seconds
         }
 
         /// <summary>Pass 2 (or the only pass): the character's reply. Built after the action ran, so the FACTOS block
@@ -1265,6 +1336,10 @@ namespace WorldfallAIChat
         {
             // ---------- v0.7.8 post-check inputs ----------
             bool ptR = PromptBuilder.LanguagePortuguese(cfg);
+            bool enR = PromptBuilder.CodeEnglish(cfg);   // v0.8.3
+            bool creature = PromptBuilder.IsCreature(npc);   // v0.8.3 (item 1)
+            int maxTok = creature ? Math.Min(cfg.MaxTokens > 0 ? cfg.MaxTokens : 80, 80) : cfg.MaxTokens;   // v0.8.3: animals answer short
+            var sw = System.Diagnostics.Stopwatch.StartNew();   // v0.8.3: elapsed time per reply in the log
             var ran = _lastRan;
             var intent = guard == null && you == null ? _turnIntent : null;
             string fakeWhy = intent != null ? FakeWhy(intent, ran) : null;
@@ -1304,6 +1379,7 @@ namespace WorldfallAIChat
             var roleKeys = RoleKeys(npc);
             bool metBefore = recog != null ? recog.MetBefore : (mem.Conversations > (_countedThisSession ? 1 : 0));
             var unknown = new List<string>(_turnUnknown);
+            try { var gn = Gods.GodName(); if (gn != null) unknown.RemoveAll(u => SafetyRules083.IsGodName(u, gn)); } catch { }   // v0.8.3: God's name is never "unknown"
             if (ptR && unknown.Count > 0)
                 actionNote = Join(actionNote, "NOMES QUE NÃO EXISTEM NESTE MUNDO: " + string.Join(", ", unknown) + ". Diga simplesmente que não conhece ninguém (nem lugar) com esse nome. NADA de \"ouvi dizer\", \"dizem que\", \"fica longe\"; não invente pessoas, lugares nem caminhos.");
             string effDiff = statDiff;
@@ -1324,7 +1400,7 @@ namespace WorldfallAIChat
                 _waiting = false;
                 mem.Turns.Remove(userTurn);
                 if (string.IsNullOrEmpty(_input)) _input = text;
-                _status = "Erro: " + err;
+                _status = GbLang.T("Erro: ", "Error: ") + err;
                 Main.LogWarning("[GodBox] request failed: " + err);
             };
             bool selfRetried = false;
@@ -1343,7 +1419,7 @@ namespace WorldfallAIChat
                         ". Não diga \"" + npcName + "\" como se falasse com outra pessoa, não narre a voz do céu, não fale como Deus nem dê ordens a si mesmo(a)." +
                         (guard != null && !guard.IsChoice ? " A pergunta de confirmação é para " + (you == null ? "Deus: \"" + guard.Question + "\"" : "quem fala com você") + "." : "") +
                         " Reescreva a resposta inteira em português, em primeira pessoa. Responda só com a nova fala."));
-                    LlmClient.Complete(cfg, cfg.Model, again, cfg.MaxTokens, onReply, onError);
+                    LlmClient.Complete(cfg, cfg.Model, again, maxTok, onReply, onError);
                     return;
                 }
                 if (sv != null)
@@ -1366,7 +1442,7 @@ namespace WorldfallAIChat
                         var again = new List<ChatMessage>(messages);
                         again.Add(new ChatMessage("assistant", reply ?? ""));
                         again.Add(new ChatMessage("user", guard.Correction + (claim ? AuthorityFix(you, npc) : "")));
-                        LlmClient.Complete(cfg, cfg.Model, again, cfg.MaxTokens, onReply, onError);
+                        LlmClient.Complete(cfg, cfg.Model, again, maxTok, onReply, onError);
                         return;
                     }
                     if (commits || claim) { replaceWith = guard.Question; Main.LogInfo("[GodBox] reply still promised/claimed after regenerating; replaced by the code-built question."); }
@@ -1379,7 +1455,7 @@ namespace WorldfallAIChat
                     var again = new List<ChatMessage>(messages);
                     again.Add(new ChatMessage("assistant", reply ?? ""));
                     again.Add(new ChatMessage("user", "[CORREÇÃO DO SISTEMA, não é fala do jogador]" + AuthorityFix(you, npc) + " Reescreva a resposta inteira coerente com o RESULTADO. Responda só com a nova fala."));
-                    LlmClient.Complete(cfg, cfg.Model, again, cfg.MaxTokens, onReply, onError);
+                    LlmClient.Complete(cfg, cfg.Model, again, maxTok, onReply, onError);
                     return;
                 }
                 // v0.7.8 post-checks (one regeneration in total): English, fake effect, accepting a god power, same-kingdom rule,
@@ -1389,7 +1465,14 @@ namespace WorldfallAIChat
                     string why = null, fix = null;
                     string fr = NativeActions.Fold(reply);
                     string vocBad = null, perBad = null, perTruth = null, spBad = null, evBad = null, numHit = null;
-                    if (ptR && SafetyRules.HasForeignScript(reply))
+                    string srcBad = null;
+                    if (creature && SafetyRules083.CreatureReplyBad(reply))
+                    { why = "animal talked like a person (too long or people words)"; fix = enR ? "You are an ANIMAL (" + npcName + "). Answer with at most 2 VERY short sentences or only animal sounds/gestures in *asterisks*; no cities, kingdoms, kings, years, money or religion." : "Você é um ANIMAL (" + npcName + "). Responda com no máximo 2 frases MUITO curtas ou só sons/gestos de bicho entre *asteriscos*; nada de cidades, reinos, reis, anos, dinheiro ou religião."; }
+                    else if (SafetyRules083.MirrorsVoice(reply))
+                    { why = "mirrored the voice (spoke as God / echoed the speaker)"; fix = enR ? "YOU are " + npcName + ", NOT God and not the voice. Never say \"my prophet\", \"my divine powers\", \"who is speaking to you\" or \"I cannot reveal my name\". Answer the speaker from your own point of view." : "VOCÊ é " + npcName + ", NÃO é Deus nem a voz. Nunca diga \"meu profeta\", \"meus poderes divinos\", \"quem fala com você\" nem \"não posso revelar meu nome\". Responda a quem fala, do SEU ponto de vista."; }
+                    else if ((srcBad = SafetyRules083.InventedSource(reply, string.Join("\n", messages.Select(m => m.Content ?? "")))) != null)
+                    { why = "invented hearsay source (" + srcBad + ")"; fix = enR ? "Nobody called " + srcBad + " told you that: it is not in your messages or rumours. Do not invent who told you anything." : "Ninguém chamado " + srcBad + " te contou isso: não está nos seus recados nem boatos. Não invente quem te contou algo; diga só o que sabe."; }
+                    else if (ptR && SafetyRules.HasForeignScript(reply))
                     { why = "contained a foreign script (" + reply[SafetyRules.ForeignIndex(reply)] + ")"; fix = "Sua resposta tinha caracteres de outra escrita (chinês ou outra). Responda SOMENTE em português do Brasil, alfabeto latino, sem NENHUM caractere chinês, japonês, coreano, russo ou de outra escrita."; }
                     else if (ptR && SafetyRules.HasEnglish(reply))
                     { why = "contained English sentences"; fix = "Sua resposta tinha frases em INGLÊS. Responda SÓ em português do Brasil, sem nenhuma frase em inglês."; }
@@ -1458,8 +1541,9 @@ namespace WorldfallAIChat
                         Main.LogInfo("[GodBox] reply " + why + "; regenerating once.");
                         var again = new List<ChatMessage>(messages);
                         again.Add(new ChatMessage("assistant", reply));
-                        again.Add(new ChatMessage("user", "[CORREÇÃO DO SISTEMA, não é fala do jogador] " + fix + " Reescreva a resposta inteira em português. Responda só com a nova fala."));
-                        LlmClient.Complete(cfg, cfg.Model, again, cfg.MaxTokens, onReply, onError);
+                        again.Add(new ChatMessage("user", enR ? "[SYSTEM CORRECTION, not the player] " + fix + " Rewrite the whole reply. Reply with the new line only."
+                            : "[CORREÇÃO DO SISTEMA, não é fala do jogador] " + fix + " Reescreva a resposta inteira em português. Responda só com a nova fala."));
+                        LlmClient.Complete(cfg, cfg.Model, again, maxTok, onReply, onError);
                         return;
                     }
                 }
@@ -1474,7 +1558,7 @@ namespace WorldfallAIChat
                     again.Add(new ChatMessage("user", PromptBuilder.LanguagePortuguese(cfg)
                         ? "[CORREÇÃO DO SISTEMA, não é fala do jogador] A ação JÁ FOI FEITA no jogo (veja RESULTADO), mas sua resposta recusou ou negou. Reescreva a resposta inteira coerente com o que aconteceu de verdade (pode reclamar, mas cumpriu). Responda só com a nova fala."
                         : "[SYSTEM CORRECTION, not the player] The action WAS carried out in the game, but your reply refused it. Rewrite consistently with what really happened. Reply with the new line only."));
-                    LlmClient.Complete(cfg, cfg.Model, again, cfg.MaxTokens, onReply, onError);
+                    LlmClient.Complete(cfg, cfg.Model, again, maxTok, onReply, onError);
                     return;
                 }
                 if (guard == null && failedAction && !retried && Commits(reply))
@@ -1486,10 +1570,10 @@ namespace WorldfallAIChat
                     again.Add(new ChatMessage("user", PromptBuilder.LanguagePortuguese(cfg)
                         ? "[CORREÇÃO DO SISTEMA, não é fala do jogador] Sua resposta prometeu fazer algo que FALHOU ou foi recusado no jogo. Reescreva a resposta inteira: diga claramente que NÃO conseguiu (ou que se recusa) e por quê, sem prometer nada para depois (sem \"vou\", \"farei\", \"seguirei\"). Responda só com a nova fala."
                         : "[SYSTEM CORRECTION, not the player] Your reply promised something that FAILED or was refused. Rewrite it: say clearly you could NOT do it and why, with no promises. Reply with the new line only."));
-                    LlmClient.Complete(cfg, cfg.Model, again, cfg.MaxTokens, onReply, onError);
+                    LlmClient.Complete(cfg, cfg.Model, again, maxTok, onReply, onError);
                     return;
                 }
-                Main.LogInfo("[GodBox] reply received (" + (reply?.Length ?? 0) + " chars).");
+                Main.LogInfo("[GodBox] reply received (" + (reply?.Length ?? 0) + " chars, " + sw.ElapsedMilliseconds + " ms" + (retried ? ", after one regeneration" : "") + (creature ? ", animal prompt" : "") + ").");
                 _waiting = false;
                 _status = "";
                 reply = LeadingTag.Replace(LlmClient.CleanReply(reply, npcName), "");
@@ -1549,9 +1633,48 @@ namespace WorldfallAIChat
                     string qa = FixQuestRole(reply);
                     if (qa != reply) { Main.LogInfo("[GodBox] quest-accept reply claimed the NPC would do the quest; replaced those sentences."); reply = qa; }
                 }
+                // v0.8.3 (item 1): code fallbacks after the one regeneration
+                if (creature && SafetyRules083.CreatureReplyBad(reply))
+                {
+                    string ct = SafetyRules083.CreatureTrim(reply);
+                    Main.LogInfo("[GodBox] animal reply still talked like a person; trimmed (" + (reply?.Length ?? 0) + " -> " + ct.Length + " chars).");
+                    reply = ct.Length > 0 ? ct : (enR ? "*looks at you and sniffs the air*" : "*olha para você e fareja o ar*");
+                }
+                if (SafetyRules083.MirrorsVoice(reply))
+                {
+                    Main.LogInfo("[GodBox] reply still mirrored the voice; replaced by a code line (the mirrored text is never stored).");
+                    reply = creature ? (enR ? "*shivers and looks around*" : "*estremece e olha em volta*") : (enR ? "*shivers* Who's there? Who are you?" : "*estremece* Quem está aí? Quem é você?");
+                }
+                {
+                    string sb2 = SafetyRules083.InventedSource(reply, string.Join("\n", messages.Select(m => m.Content ?? "")));
+                    if (sb2 != null)
+                    {
+                        string st2 = SafetyRules.StripSentences(reply, x => SafetyRules083.IsSourceSentence(x, sb2));
+                        Main.LogInfo("[GodBox] reply still invented a hearsay source (" + sb2 + "); removed that sentence.");
+                        if (st2.Trim().Length > 0) reply = st2; else reply = enR ? "I don't know much about that." : "Não sei muito sobre isso.";
+                    }
+                }
                 if (ptR && replaceWith == null) reply = PostFixes080(reply, npc, you, npcName, recog, youReal, youCall, youStranger, asksNums, effDiff, knownText, knownEvents, needElder ? elderName : null, text, roleKeys, metBefore, unknown);
                 if (ptR) reply = FixMeta(reply);        // v0.7.8: "o jogador" -> "você"
                 if (ptR) reply = StripDeferred(reply);  // v0.7.8: no "vou pesquisar / te aviso depois"
+                if (_offerHintKind != null)
+                {   // v0.8.3 (26/10 bug 6): the hint is used up only when the NPC asks; on a calm turn the code asks for it
+                    try
+                    {
+                        if (SafetyRules.AskedOffer(reply) != null) _offerHinted = true;
+                        else if (ran == null && !failedAction && !doneAction && guard == null && _pending == null && replaceWith == null)
+                        {
+                            string cn = "?"; try { cn = npc.city.name; } catch { }
+                            string q = _offerHintKind == "temple"
+                                ? (ptR ? "Desejas que um templo seja erguido em " + cn + ", meu Deus?" : "Do you wish a temple to be raised in " + cn + ", my God?")
+                                : (ptR ? "Desejas que eu escreva um livro sagrado da tua fé, meu Deus?" : "Do you wish me to write a holy book of your faith, my God?");
+                            reply = (reply ?? "").TrimEnd() + "\n" + q; _offerHinted = true;
+                            Main.LogInfo("[GodBox] the NPC ignored the offer hint on a calm turn; appended the code-built question (" + _offerHintKind + ").");
+                        }
+                    }
+                    catch { }
+                    _offerHintKind = null;
+                }
                 mem.Turns.Add(new StoredTurn { Role = "assistant", Text = reply, Year = year, Speaker = npcName });
                 try
                 {   // v0.8.2 (K): the NPC asked God about a temple / a holy book -> God's next "sim" runs the normal confirmation flow
@@ -1581,7 +1704,7 @@ namespace WorldfallAIChat
                 if (_npc == npc) ArmFocus("after reply");
                 try { onFinal?.Invoke(reply); } catch (Exception e) { Main.LogWarning("[GodBox] after-reply step failed: " + e.Message); }
             };
-            LlmClient.Complete(cfg, cfg.Model, messages, cfg.MaxTokens, onReply, onError);
+            LlmClient.Complete(cfg, cfg.Model, messages, maxTok, onReply, onError);
         }
 
         /// <summary>v0.8.0 (fix 8): what the NPC knows when a mortal asks it for a divine thing (preach, bless, curse...).</summary>
@@ -1651,6 +1774,7 @@ namespace WorldfallAIChat
         static bool IsKnownPerson(string name, string knownText)
         {
             if (string.IsNullOrEmpty(name)) return true;
+            try { if (SafetyRules083.IsGodName(name, Gods.GodName())) return true; } catch { }   // v0.8.3
             if (knownText != null && Regex.IsMatch(knownText, @"\b" + Regex.Escape(NativeActions.Fold(name)) + @"\b")) return true;
             if (LivingNamed(name) != null || IsPlaceName(name)) return true;
             try { if (Deaths.Find(name, 90).Count > 0) return true; } catch { }
@@ -2139,7 +2263,7 @@ namespace WorldfallAIChat
             var cfg = Main.Cfg;
             if (cfg == null) return;
             // v0.8.2-alpha: nothing to draw while the chat is closed, no toast is up and no unit window is open
-            if (!IsOpen && !(_toast != null && Time.unscaledTime < _toastUntil) && !(cfg.ShowTalkButton && UnitWindowOpen())) return;
+            if (!IsOpen && !(_toast != null && Time.unscaledTime < _toastUntil) && !(cfg.ShowTalkButton && UnitWindowOpen()) && !PrayerButtonVisible(cfg)) return;
             // Worldfall draws its whole 3D view and HUD from OnGUI at GUI.depth -1000 (lower = on top, and gets input first).
             // Draw above it, otherwise our window is hidden under the 3D view.
             GUI.depth = cfg.GuiDepth;
@@ -2163,8 +2287,23 @@ namespace WorldfallAIChat
 
             if (!IsOpen && cfg.ShowTalkButton && UnitWindowOpen())
             {
-                var b = new Rect(Screen.width / scale / 2 - 110, Screen.height / scale - 70, 220, 34);
+                // v0.8.4 (item 9): just above the unit-name tab at the top of the unit window (same size, opaque); old bottom spot as fallback
+                var b = TalkButtonRect(scale);
+                if (Event.current.type == EventType.Repaint) { GUI.DrawTexture(b, Opaque()); GUI.skin.box.Draw(b, GUIContent.none, false, false, false, false); }
                 if (GUI.Button(b, TalkLabel(SelectedUnit.unit, cfg.Hotkey))) { Main.LogInfo("[GodBox] Conversar button clicked."); Open(); }
+            }
+
+            // v0.8.4 (item 7): a button on the prayer notice opens the chat with the praying devotee
+            if (!IsOpen && PrayerButtonVisible(cfg))
+            {
+                var pr = Prayers.Active;
+                var pb = new Rect(Screen.width / scale / 2 - 140, 64, 280, 30);
+                if (Event.current.type == EventType.Repaint) GUI.DrawTexture(pb, Opaque());
+                if (GUI.Button(pb, GbLang.T("🙏 Responder à prece de ", "🙏 Answer the prayer of ") + SafeName(pr.Npc)))
+                {
+                    Main.LogInfo("[GodBox] prayer button clicked: opening the chat with " + SafeName(pr.Npc) + ".");
+                    OpenWith(pr.Npc, PossessedUnit());
+                }
             }
 
             if (IsOpen)
@@ -2186,6 +2325,8 @@ namespace WorldfallAIChat
         // script's depth slot, so another mod's full-screen OnGUI drawing covers them) ----
 
         int _hostedFrame = -100;
+        int _hostedLayoutFrame = -100;   // v0.8.5: last frame whose Layout event reached the hosted (Worldfall) path
+        bool _loggedNoLayout;
         bool _loggedPaint;
         string _paintPath = "";
         bool _dragging; Vector2 _dragOffset;
@@ -2203,6 +2344,16 @@ namespace WorldfallAIChat
             try
             {
                 _hostedFrame = Time.frameCount;
+                // v0.8.5: GUILayout needs a Layout event earlier in the same frame. Worldfall 0.9.9+ turns layout off for its
+                // OnGUI (WorldfallTalkHook turns it back on while the chat is open, from the next frame). Until a Layout pass
+                // reaches us, skip the frame instead of throwing on every Repaint.
+                var et = Event.current.type;
+                if (et == EventType.Layout) _hostedLayoutFrame = Time.frameCount;
+                else if (_hostedLayoutFrame != Time.frameCount)
+                {
+                    if (!_loggedNoLayout) { _loggedNoLayout = true; Main.LogInfo("[GodBox] hosted draw: no Layout event yet this frame (" + et + "), waiting for it."); }
+                    return;
+                }
                 GUI.skin = null;            // Unity's default skin
                 InitStyles();
                 float scale = Mathf.Clamp(cfg.UiScale, 0.5f, 3f);
@@ -2266,9 +2417,51 @@ namespace WorldfallAIChat
         string TalkLabel(Actor u, string hotkey)
         {
             string n = SafeName(u);
-            if (_label == null || u != _labelUnit || hotkey != _labelHotkey || n != _labelName)
-            { _labelUnit = u; _labelHotkey = hotkey; _labelName = n; _label = "Conversar com " + n + " (" + hotkey + ")"; }
+            string hk = hotkey + "|" + GbLang.UiCode;   // v0.8.3: the label follows the game language (v0.8.4: any translated one)
+            if (_label == null || u != _labelUnit || hk != _labelHotkey || n != _labelName)
+            { _labelUnit = u; _labelHotkey = hk; _labelName = n; _label = GbLang.F("Conversar com {0} ({1})", "Talk to {0} ({1})", n, hotkey); }
             return _label;
+        }
+
+        static bool PrayerButtonVisible(DialogueConfig cfg)
+        {
+            try { var pr = Prayers.Active; return cfg != null && cfg.Prayers && cfg.HearPrayers && pr != null && Alive(pr.Npc); } catch { return false; }
+        }
+
+        static Texture2D _opaque;
+        static Texture2D Opaque()
+        {
+            if (_opaque == null) { _opaque = new Texture2D(1, 1); _opaque.SetPixel(0, 0, new Color(0.13f, 0.11f, 0.09f, 1f)); _opaque.Apply(); }
+            return _opaque;
+        }
+
+        static float _nextTalkPosLog;
+        /// <summary>v0.8.4 (item 9): the unit window's name tab (ScrollWindow.titleText) in IMGUI coordinates -> a 220x34 button just above it.</summary>
+        static Rect TalkButtonRect(float scale)
+        {
+            var fallback = new Rect(Screen.width / scale / 2 - 110, Screen.height / scale - 70, 220, 34);
+            try
+            {
+                var w = ScrollWindow.getCurrentWindow();
+                if (w == null || w.titleText == null) return fallback;
+                var rt = w.titleText.rectTransform;
+                var parent = rt.parent as RectTransform;   // the name tab behind the text, when it is a sensible size
+                if (parent != null && parent.rect.width > 0 && parent.rect.width < rt.rect.width * 3f + 1f) rt = parent;
+                var canvas = w.titleText.canvas;
+                Camera cam = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+                var c = new Vector3[4]; rt.GetWorldCorners(c);   // 0 bottom-left, 1 top-left, 2 top-right, 3 bottom-right
+                Vector2 tl = RectTransformUtility.WorldToScreenPoint(cam, c[1]), tr = RectTransformUtility.WorldToScreenPoint(cam, c[2]);
+                float cx = (tl.x + tr.x) / 2f / scale, top = (Screen.height - Mathf.Max(tl.y, tr.y)) / scale;
+                var r = new Rect(cx - 110, top - 34 - 4, 220, 34);
+                if (r.y < 0) r.y = 0;
+                if (r.x < 0 || r.xMax > Screen.width / scale || float.IsNaN(r.x) || float.IsNaN(r.y)) return fallback;
+                return r;
+            }
+            catch (Exception e)
+            {
+                if (Time.unscaledTime > _nextTalkPosLog) { _nextTalkPosLog = Time.unscaledTime + 30f; Main.LogWarning("[GodBox] talk button: name tab not found, using the bottom position (" + e.Message + ")."); }
+                return fallback;
+            }
         }
 
         static bool UnitWindowOpen()
@@ -2287,7 +2480,7 @@ namespace WorldfallAIChat
             if (e.type == EventType.Repaint)
             {
                 _lastRepaintFrame = Time.frameCount;
-                try { ApplyTypingFallback(); } catch { }
+                try { ApplyTypingFallback(); } catch (Exception ex) { if (Time.unscaledTime > _nextFocusErrLog) { _nextFocusErrLog = Time.unscaledTime + 5f; Main.LogError("[GodBox] typing fallback error: " + ex); } }
                 if (!Visible)
                 {
                     Visible = true;
@@ -2297,8 +2490,12 @@ namespace WorldfallAIChat
             }
             if (e.type == EventType.KeyDown)
             {
+                // v0.8.4 fix: the F3 (hotkey) press that opened the chat is eaten here, so it is neither typed nor read as a close
+                KeyCode hk = KeyCode.None; try { hk = Main.Cfg.GetHotkey(); } catch { }
+                if (ChatFocus084.SwallowOpeningKey(Time.frameCount, _openedFrame, e.keyCode == hk && hk != KeyCode.None || (e.keyCode == KeyCode.None && e.character != '\0' && Time.frameCount == _openedFrame)))
+                { e.Use(); return; }
                 bool ours = GUI.GetNameOfFocusedControl() == InputName && GUIUtility.keyboardControl != 0;
-                if (ours) _imguiKeyFrame = Time.frameCount;   // the text field itself gets this key: no fallback this frame
+                if (ours) { _imguiKeyFrame = Time.frameCount; _typedSinceOpen = true; }   // the text field itself gets this key: no fallback this frame
             }
             if (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && GUI.GetNameOfFocusedControl() == InputName)
             {
@@ -2317,18 +2514,18 @@ namespace WorldfallAIChat
             if (_mem != null)
             {
                 if (!string.IsNullOrWhiteSpace(_mem.Summary))
-                    GUILayout.Label("(Lembranças antigas: " + _mem.Summary + ")", _small);
+                    GUILayout.Label(GbLang.T("(Lembranças antigas: ", "(Older memories: ") + _mem.Summary + ")", _small);
                 foreach (var t in _mem.Turns)
                 {
                     bool isNpc = t.Role == "assistant";
-                    GUILayout.Label((isNpc ? (t.Speaker ?? "NPC") : (t.Speaker ?? "Você")) + " [ano " + t.Year + "]: " + t.Text, isNpc ? _npcStyle : _youStyle);
+                    GUILayout.Label((isNpc ? (t.Speaker ?? "NPC") : (t.Speaker ?? GbLang.T("Você", "You"))) + GbLang.T(" [ano ", " [year ") + t.Year + "]: " + t.Text, isNpc ? _npcStyle : _youStyle);
                     GUILayout.Space(4);
                 }
             }
-            if (_waiting) GUILayout.Label(SafeName(_npc) + " está pensando...", _small);
+            if (_waiting) GUILayout.Label(SafeName(_npc) + GbLang.T(" está pensando...", " is thinking..."), _small);
             GUILayout.EndScrollView();
 
-            if (!string.IsNullOrEmpty(_status) && _status != "...") GUILayout.Label(_status, _status.StartsWith("Erro") ? _err : _small);
+            if (!string.IsNullOrEmpty(_status) && _status != "...") GUILayout.Label(_status, (_status.StartsWith("Erro") || _status.StartsWith("Error")) ? _err : _small);
 
             GUILayout.BeginHorizontal();
             GUI.SetNextControlName(InputName);
@@ -2336,7 +2533,7 @@ namespace WorldfallAIChat
             try { if (e.type == EventType.Repaint) _fieldRect = GUILayoutUtility.GetLastRect(); } catch { }
             KeepFocus(e);
             GUI.enabled = !_waiting;
-            if (GUILayout.Button("Enviar", GUILayout.Width(80), GUILayout.Height(28))) Send();
+            if (GUILayout.Button(GbLang.T("Enviar", "Send"), GUILayout.Width(80), GUILayout.Height(28))) Send();
             GUI.enabled = true;
             GUILayout.EndHorizontal();
 
@@ -2348,17 +2545,17 @@ namespace WorldfallAIChat
                 GUI.enabled = !_waiting;
                 if (pcd != null)
                 {
-                    GUILayout.Label("Escolha:", _small, GUILayout.ExpandWidth(false));
+                    GUILayout.Label(GbLang.T("Escolha:", "Choose:"), _small, GUILayout.ExpandWidth(false));
                     foreach (var o in pcd.C.Options)
                         if (GUILayout.Button(o.Label, GUILayout.Height(26))) _queuedClick = o.Label;
-                    if (pcd.C.AllowAll && GUILayout.Button(pcd.C.Options.Count == 2 ? "Ambos" : "Todos", GUILayout.Height(26))) _queuedClick = pcd.C.Options.Count == 2 ? "ambos" : "todos";
-                    if (GUILayout.Button("Cancelar", GUILayout.Height(26))) _queuedClick = "cancelar";
+                    if (pcd.C.AllowAll && GUILayout.Button(pcd.C.Options.Count == 2 ? GbLang.T("Ambos", "Both") : GbLang.T("Todos", "All"), GUILayout.Height(26))) _queuedClick = pcd.C.Options.Count == 2 ? "ambos" : "todos";
+                    if (GUILayout.Button(GbLang.T("Cancelar", "Cancel"), GUILayout.Height(26))) _queuedClick = "cancelar";
                 }
                 else
                 {
-                    GUILayout.Label("Aguardando: " + pod.Label, _small, GUILayout.ExpandWidth(false));
-                    if (GUILayout.Button("Confirmar", GUILayout.Height(26))) _queuedClick = "sim";
-                    if (GUILayout.Button("Cancelar", GUILayout.Height(26))) _queuedClick = "cancelar";
+                    GUILayout.Label(GbLang.T("Aguardando: ", "Waiting: ") + pod.Label, _small, GUILayout.ExpandWidth(false));
+                    if (GUILayout.Button(GbLang.T("Confirmar", "Confirm"), GUILayout.Height(26))) _queuedClick = "sim";
+                    if (GUILayout.Button(GbLang.T("Cancelar", "Cancel"), GUILayout.Height(26))) _queuedClick = "cancelar";
                 }
                 GUI.enabled = true;
                 GUILayout.EndHorizontal();
@@ -2366,27 +2563,27 @@ namespace WorldfallAIChat
 
             GUILayout.BeginHorizontal();
             var arrived = _arrived;
-            if (arrived != null && arrived != _npc && Alive(arrived) && Time.unscaledTime < _arrivedUntil && GUILayout.Button("Falar com " + SafeName(arrived)))
+            if (arrived != null && arrived != _npc && Alive(arrived) && Time.unscaledTime < _arrivedUntil && GUILayout.Button(GbLang.T("Falar com ", "Talk to ") + SafeName(arrived)))
             {
                 var y = _you; _arrived = null;
                 Main.LogInfo("[GodBox] switching chat to the summoned unit " + SafeName(arrived) + ".");
                 Close(); OpenWith(arrived, y);
             }
-            if (GUILayout.Button("Esquecer memória")) { if (_mem != null) MemoryStore.Forget(_mem); }
-            if (GUILayout.Button("Recarregar config")) { Main.ReloadConfig(); _status = "Config recarregada. Modelo: " + Main.Cfg.Model; }
-            if (GUILayout.Button("Abrir pasta"))
+            if (GUILayout.Button(GbLang.T("Esquecer memória", "Forget memory"))) { if (_mem != null) MemoryStore.Forget(_mem); }
+            if (GUILayout.Button(GbLang.T("Recarregar config", "Reload config"))) { Main.ReloadConfig(); _status = GbLang.T("Config recarregada. Modelo: ", "Config reloaded. Model: ") + Main.Cfg.Model; }
+            if (GUILayout.Button(GbLang.T("Abrir pasta", "Open folder")))
             {
                 try { Application.OpenURL("file:///" + Main.DataFolder.Replace('\\', '/')); } catch { }
-                _status = "Pasta de dados: " + Main.DataFolder;
+                _status = GbLang.T("Pasta de dados: ", "Data folder: ") + Main.DataFolder;
             }
-            if (GUILayout.Button("Fechar (" + Main.Cfg.Hotkey + "/Esc)")) { Main.LogInfo("[GodBox] closed with the button."); Close(); }
+            if (GUILayout.Button(GbLang.T("Fechar (", "Close (") + Main.Cfg.Hotkey + "/Esc)")) { Main.LogInfo("[GodBox] closed with the button."); Close(); }
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
         }
 
         void ArmFocus(string why)
         {
-            _focusTries = 0; _focusConfirmed = false; _userUnfocused = false; _stealBlockedLogged = false;
+            _focusTries = 0; _focusConfirmed = false; _userUnfocused = false; _stealBlockedLogged = false; _typedSinceOpen = false; _focusTakes = 0;
             _focusWhy = why ?? "";
         }
 
@@ -2414,6 +2611,7 @@ namespace WorldfallAIChat
                     return;   // never hand out focus here (Repaint ids differ from KeyDown ids)
                 }
                 if (e.type != EventType.Layout || !Visible) return;
+                if (!ours && ChatFocus084.IsRivalField(name)) ChatRivals.SawField(name);
                 if (ours)
                 {
                     _userUnfocused = false;   // they clicked back into the box
@@ -2426,13 +2624,16 @@ namespace WorldfallAIChat
                     }
                     return;
                 }
-                if (_userUnfocused) return;
-                // another named control of the game/Worldfall (settings search, multiplayer chat, baby name...) has the keyboard: don't steal it
-                if (GUIUtility.keyboardControl != 0 && name.Length > 0)
+                // v0.8.4 fix: re-assert focus on every input pass until the player types or clicks elsewhere on purpose;
+                // another chat mod's hidden box (e.g. NPC Chat AI's "npcchat_input") never keeps it
+                var d = ChatFocus084.Decide(name, GUIUtility.keyboardControl, _userUnfocused, _typedSinceOpen, Time.frameCount - _openedFrame);
+                if (d == ChatFocus084.Focus.Leave)
                 {
-                    if (!_stealBlockedLogged) { _stealBlockedLogged = true; Main.LogInfo("[GodBox] autofocus: '" + name + "' has the keyboard; not taking it."); }
+                    if (!_stealBlockedLogged && !_userUnfocused) { _stealBlockedLogged = true; Main.LogInfo("[GodBox] autofocus: '" + name + "' has the keyboard; not taking it."); }
                     return;
                 }
+                if (name.Length > 0 && GUIUtility.keyboardControl != 0 && _focusTakes < 10)
+                { _focusTakes++; Main.LogInfo("[GodBox] autofocus: took the keyboard from '" + name + "'" + (ChatFocus084.IsRivalField(name) ? " (another chat mod's text box)" : " (chat just opened)") + "."); }
                 int before = GUIUtility.keyboardControl;
                 _focusTries++;
                 GUI.FocusControl(InputName);
@@ -2444,7 +2645,10 @@ namespace WorldfallAIChat
                 }
                 _focusConfirmed = false;   // re-confirmed (and the caret moved to the end) on the next Layout
             }
-            catch { }
+            catch (Exception ex)
+            {
+                if (Time.unscaledTime > _nextFocusErrLog) { _nextFocusErrLog = Time.unscaledTime + 5f; Main.LogError("[GodBox] autofocus error: " + ex); }
+            }
         }
 
         void CaretToEnd()
@@ -2473,7 +2677,7 @@ namespace WorldfallAIChat
                 if (_typedFrame != Time.frameCount) _typedBuf = "";
                 _typedBuf += s; _typedFrame = Time.frameCount;
             }
-            catch { }
+            catch (Exception ex) { if (Time.unscaledTime > _nextFocusErrLog) { _nextFocusErrLog = Time.unscaledTime + 5f; Main.LogError("[GodBox] typing capture error: " + ex); } }
         }
 
         void ApplyTypingFallback()
@@ -2482,7 +2686,7 @@ namespace WorldfallAIChat
             string buf = _typedBuf; _typedBuf = "";
             if (_imguiKeyFrame == Time.frameCount || _userUnfocused || !IsOpen) return;
             string name = ""; try { name = GUI.GetNameOfFocusedControl() ?? ""; } catch { }
-            if (GUIUtility.keyboardControl != 0 && name.Length > 0 && name != InputName) return;   // a game field has it
+            if (GUIUtility.keyboardControl != 0 && name.Length > 0 && name != InputName && !ChatFocus084.IsRivalField(name)) return;   // a game field has it
             bool send = false;
             var sb = new System.Text.StringBuilder(_input ?? "");
             foreach (char c in buf)
@@ -2492,6 +2696,7 @@ namespace WorldfallAIChat
                 else if (!char.IsControl(c) && sb.Length < 600) sb.Append(c);
             }
             _input = sb.ToString();
+            _typedSinceOpen = true;
             if (_fallbackLogs < 20) { _fallbackLogs++; Main.LogWarning("[GodBox] typing fallback used (keys did not reach the text box this frame): keyboardControl " + GUIUtility.keyboardControl + ", focused '" + name + "', field id input/repaint " + _fieldIdInput + "/" + _fieldIdRepaint + "."); }
             CaretToEnd();
             if (send) Send();
@@ -2499,9 +2704,10 @@ namespace WorldfallAIChat
 
         string Header()
         {
-            string who = _you != null && _you != _npc ? "Você é " + SafeName(_you) + " (possuído)" : Avatar.InPerson ? "Você fala como Deus em pessoa (Avatar de Deus)" : "Você fala como a " + GodForm.VoicePt + " (Deus)";
-            string wf = Main.Cfg.WorldfallIntegration && WorldfallBridge.Present ? " · Worldfall: ligado" : "";
-            return who + wf + " · conversas anteriores: " + (_mem?.Conversations ?? 0);
+            bool p = GbLang.IsPt;   // v0.8.3: UI follows the game language
+            string who = _you != null && _you != _npc ? (p ? "Você é " + SafeName(_you) + " (possuído)" : "You are " + SafeName(_you) + " (possessed)") : Avatar.InPerson ? (p ? "Você fala como Deus em pessoa (Avatar de Deus)" : "You speak as God in person (Avatar of God)") : (p ? "Você fala como a " + GodForm.VoicePt + " (Deus)" : "You speak as God's voice");
+            string wf = Main.Cfg.WorldfallIntegration && WorldfallBridge.Present ? (p ? " · Worldfall: ligado" : " · Worldfall: on") : "";
+            return who + wf + (p ? " · conversas anteriores: " : " · past conversations: ") + (_mem?.Conversations ?? 0);
         }
     }
 }

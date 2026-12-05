@@ -235,14 +235,14 @@ namespace WorldfallAIChat
                 if (Dist(t.Npc, dest) <= 3.5f || (t.City != null && SafeCity(t.Npc) == t.City && Dist(t.Npc, dest) <= 12f))
                 {
                     Main.LogInfo("[GodBox] ACTION go_to: arrived after ~" + Mathf.RoundToInt(now - t.NextStatus) + " s [" + Name(t.Npc) + " -> " + t.Job + "]");
-                    ChatWindow.Toast(Name(t.Npc) + " chegou a " + t.Job + ".");
+                    ChatWindow.Toast(Name(t.Npc) + GbLang.T(" chegou a ", " reached ") + t.Job + ".");
                     Promises.OnArrived(t.Npc);   // v0.7.9: conditional god promise
                     return true;
                 }
                 if (!UnitHold.Active && !Go(t.Npc, dest) && ++t.PathFails >= 5)
                 {
                     Main.LogInfo("[GodBox] ACTION go_to: failed (no path) [" + Name(t.Npc) + "]");
-                    ChatWindow.Toast(Name(t.Npc) + " não encontrou caminho até " + t.Job + ".");
+                    ChatWindow.Toast(Name(t.Npc) + GbLang.T(" não encontrou caminho até ", " found no path to ") + t.Job + ".");
                     return true;
                 }
                 return false;
@@ -251,15 +251,15 @@ namespace WorldfallAIChat
             {
                 t.Next = now + 1f;
                 bool alive = false; try { alive = t.City != null && t.City.isAlive(); } catch { }
-                if (!alive) { Main.LogInfo("[GodBox] ACTION attack_city: city gone, raid over [" + Name(t.Npc) + "]"); ChatWindow.Toast("A cidade " + t.Job + " caiu."); return true; }
+                if (!alive) { Main.LogInfo("[GodBox] ACTION attack_city: city gone, raid over [" + Name(t.Npc) + "]"); ChatWindow.Toast(GbLang.F("A cidade {0} caiu.", "The city {0} fell.", t.Job)); return true; }
                 if (Dist(t.Npc, t.Tile) > 14f && !t.Arrived)
                 {
                     if (!UnitHold.Active && !Go(t.Npc, t.Tile) && ++t.PathFails >= 5)
-                    { ChatWindow.Toast(Name(t.Npc) + " não encontrou caminho até " + t.Job + "."); return true; }
+                    { ChatWindow.Toast(Name(t.Npc) + GbLang.T(" não encontrou caminho até ", " found no path to ") + t.Job + "."); return true; }
                     t.Next = now + 2f;
                     return false;
                 }
-                if (!t.Arrived) { t.Arrived = true; Main.LogInfo("[GodBox] ACTION attack_city: solo raid reached " + t.Job + " [" + Name(t.Npc) + "]"); ChatWindow.Toast(Name(t.Npc) + " chegou a " + t.Job + " e começou o ataque."); }
+                if (!t.Arrived) { t.Arrived = true; Main.LogInfo("[GodBox] ACTION attack_city: solo raid reached " + t.Job + " [" + Name(t.Npc) + "]"); ChatWindow.Toast(Name(t.Npc) + GbLang.F(" chegou a {0} e começou o ataque.", " reached {0} and started the attack.", t.Job)); }
                 var cur = t.Npc.attack_target;
                 bool busy = false; try { busy = cur != null && cur.isAlive(); } catch { }
                 if (!busy)

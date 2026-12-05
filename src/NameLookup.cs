@@ -67,6 +67,12 @@ the and you who where is are king queen city village kingdom take me to know".Sp
 
                 var hits = new List<Hit>();
                 var seen = new HashSet<string>();
+                // v0.8.3: God's name is never looked up as a person (26/10: God "Eua" = a dead unit "Eua")
+                string godRaw = null; try { godRaw = Gods.GodName(); } catch { }
+                string godF = string.IsNullOrWhiteSpace(godRaw) ? null : NativeActions.Fold(godRaw);
+                bool godSaid = false;
+                if (godF != null) foreach (var gw in godF.Split(' ')) if (gw.Length >= 2) { seen.Add(gw); if (Regex.IsMatch(f, @"\b" + Regex.Escape(gw) + @"\b")) godSaid = true; }
+                if (godF != null) seen.Add(godF);
                 Hit Find(string q, bool fuzzy)
                 {
                     var h = new Hit { Query = q };
@@ -82,6 +88,7 @@ the and you who where is are king queen city village kingdom take me to know".Sp
                         int tol = q.Length >= 8 ? 2 : 1;
                         foreach (var kv in byFull) if (Lev(kv.Key, q) <= tol) h.Units.AddRange(kv.Value);
                         if (h.Units.Count == 0) foreach (var kv in byFirst) if (Lev(kv.Key, q) <= tol) h.Units.AddRange(kv.Value);
+                        if (h.Units.Count == 0) foreach (var kv in byFull) if (SafetyRules084.LooseName(q, kv.Key)) h.Units.AddRange(kv.Value);   // v0.8.4 (log bug g): "aethina" -> Aethatina
                         if (h.Units.Count == 0)
                         {
                             h.City = cities.Where(kv => Lev(kv.Key, q) <= tol).Select(kv => kv.Value).FirstOrDefault();
@@ -113,7 +120,7 @@ the and you who where is are king queen city village kingdom take me to know".Sp
                         if ((Stop.Contains(q1) || SafetyRules.IsCommonWord(q1))) continue;
                         h = Find(q1, true);
                     }
-                    if (seen.Contains(h.Query)) continue;
+                    if (seen.Contains(h.Query) || (godF != null && (h.Query == godF || q1 == godF))) continue;
                     seen.Add(h.Query); h.Explicit = true; hits.Add(h);
                 }
                 // 2) any other word (or pair of words) that is exactly a name in the world
@@ -135,11 +142,14 @@ the and you who where is are king queen city village kingdom take me to know".Sp
                     if (!Any(h)) continue;
                     seen.Add(w); hits.Add(h);
                 }
-                if (hits.Count == 0) return null;
+                string godLine = godSaid && Gods.KnowsGod(npc) ? (pt ? "- " + godRaw + " é o nome de DEUS (a voz divina), não de uma pessoa do mundo. Nunca diga que não conhece " + godRaw + " nem que " + godRaw + " morreu."
+                                                                        : "- " + godRaw + " is the name of GOD (the divine voice), not a person of the world. Never say you don't know " + godRaw + " or that " + godRaw + " died.") : null;
+                if (hits.Count == 0 && godLine == null) return null;
 
                 var sb = new StringBuilder();
                 sb.AppendLine(pt ? "BUSCA DE NOMES (feita agora no jogo; é a verdade sobre quem/o que existe):"
                                  : "NAME LOOKUP (done now in the game; this is the truth about who/what exists):");
+                if (godLine != null) sb.AppendLine(godLine);
                 foreach (var h in hits.Take(4)) sb.AppendLine("- " + Line(h, npc, you, pt));
                 sb.Append(pt
                     ? "Use isso: se a pessoa/lugar EXISTE, NÃO diga que não conhece ou que não existe; diga o que sabe (de perto, ou \"ouvi dizer\" se for só boato). Só diga que nunca ouviu falar se a busca disser que ninguém com esse nome existe. Não invente detalhes além disso."
@@ -182,7 +192,7 @@ the and you who where is are king queen city village kingdom take me to know".Sp
                     others = pt ? $" (há {ordered.Count} pessoas com esse nome; esta é a mais provável para você; outras: {string.Join(", ", o)}{(ordered.Count > 4 ? "…" : "")}. Se não estiver claro qual, pergunte ao jogador)"
                                 : $" ({ordered.Count} people share this name; this is the most likely one; others: {string.Join(", ", o)}. Ask which one if unclear)";
                 }
-                parts.Add(Unit(u, from, mine, pt) + others);
+                parts.Add(Unit(u, from, mine, pt, npc) + others);
             }
             foreach (var r in h.Dead)
                 parts.Add((h.Units.Count > 0 ? (pt ? "outra pessoa com esse nome já morreu: " : "another person by that name died: ") : "") + Deaths.Describe(r, npc, pt));
@@ -205,7 +215,7 @@ the and you who where is are king queen city village kingdom take me to know".Sp
             return string.Join(pt ? "; também: " : "; also: ", parts);
         }
 
-        static string Unit(Actor u, WorldTile from, Kingdom mine, bool pt)
+        static string Unit(Actor u, WorldTile from, Kingdom mine, bool pt, Actor npc = null)
         {
             string name = "?", sp = null, role = null, city = null, kname = null, rel = null;
             bool king = false;
@@ -220,6 +230,7 @@ the and you who where is are king queen city village kingdom take me to know".Sp
             bool exact = king || d <= 60f;
             var sb = new StringBuilder();
             sb.Append(pt ? $"{name} EXISTE e está vivo(a)" : $"{name} EXISTS and is alive");
+            try { if (npc != null && u != npc && string.Equals(name, npc.getName(), StringComparison.OrdinalIgnoreCase)) sb.Append(pt ? " [OUTRA pessoa com o mesmo nome que você, NÃO é você]" : " [ANOTHER person with your name, NOT you]"); } catch { }   // v0.8.3
             var tags = new List<string>(); if (sp != null) tags.Add(sp); if (role != null) tags.Add(role);
             try { var nt = Alignment.Tag(u, pt); if (nt != null) tags.Add(nt); } catch { }   // v0.7.7
             if (tags.Count > 0) sb.Append(" (").Append(string.Join(", ", tags)).Append(")");
@@ -264,7 +275,7 @@ the and you who where is are king queen city village kingdom take me to know".Sp
             if (q.Length >= 4)
             {
                 int tol = q.Length >= 8 ? 2 : 1;
-                if (Lev(name, q) <= tol || words.Any(w => w.Length >= 4 && Lev(w, q) <= tol)) return 20;
+                if (Lev(name, q) <= tol || words.Any(w => w.Length >= 4 && Lev(w, q) <= tol) || SafetyRules084.LooseName(q, name)) return 20;
             }
             return 0;
         }

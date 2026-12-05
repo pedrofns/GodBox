@@ -2,10 +2,10 @@
   "name": "GodBox",
   "GUID": "pedro.worldfall_ai_chat",
   "author": "Pedro Nogueira",
-  "version": "0.8.2-alpha",
-  "description": "ALPHA — Seja Deus no WorldBox: converse por IA com qualquer criatura; religião de Deus, profetas, templos, livros sagrados, bênçãos e maldições. Requer Ollama (qwen2.5:7b) ou uma chave de API compatível com OpenAI. Worldfall opcional (primeira pessoa e Avatar de Deus só com ele). Interface e respostas em português.\nALPHA — Be God in WorldBox: AI chat with any creature; God's religion, prophets, temples, holy books, blessings and curses. Needs Ollama (qwen2.5:7b) or an OpenAI-compatible API key. Worldfall optional (first person and the Avatar of God need it). UI and replies in Portuguese.",
+  "version": "0.8.5",
+  "description": "GodBox 0.8.5 ALPHA — Seja Deus no WorldBox: converse por IA com qualquer criatura; religião de Deus, profetas, templos, livros sagrados, bênçãos e maldições. Requer Ollama (qwen2.5:7b) ou uma chave de API compatível com OpenAI. Requer o Worldfall: Fantasy First Person. As respostas seguem o idioma do WorldBox (todos os 38 idiomas do jogo); a interface está em português, inglês, espanhol, alemão, francês, russo e chinês.\nGodBox 0.8.5 ALPHA — Be God in WorldBox: AI chat with any creature; God's religion, prophets, temples, holy books, blessings and curses. Needs Ollama (qwen2.5:7b) or an OpenAI-compatible API key. Requires Worldfall: Fantasy First Person. Replies follow the WorldBox language (all 38 game languages); the UI is in English, Portuguese, Spanish, German, French, Russian and Chinese.",
   "iconPath": "icon.png",
-  "OptionalDependencies": [
+  "Dependencies": [
     "s3cond2.worldfall"
   ],
   "targetGameBuild": 719,

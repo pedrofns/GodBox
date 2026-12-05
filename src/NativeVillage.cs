@@ -205,7 +205,7 @@ namespace WorldfallAIChat
             catch { }
             string where = FactsBuilder.Where(t.V?.Origin ?? t.City?.getTile(), city.getTile(), true);
             Main.LogInfo("[GodBox] ACTION create_village: feito | vila " + city.name + " fundada por " + Name(a) + " (" + how + "; " + where + (moved > 0 ? "; +" + moved + " colonos" : "") + ")");
-            try { ChatWindow.Toast("Nova vila: " + city.name + ", fundada por " + Name(a) + (t.V?.Dir != null ? " (" + t.V.Dir + ")" : "") + ".", 8f); } catch { }
+            try { ChatWindow.Toast(GbLang.T("Nova vila: ", "New village: ") + city.name + GbLang.T(", fundada por ", ", founded by ") + Name(a) + (t.V?.Dir != null ? " (" + t.V.Dir + ")" : "") + ".", 8f); } catch { }
             string rumor = Name(a) + " fundou a vila " + city.name;
             try { Rumors.Add(t.City, rumor); Rumors.Add(city, rumor); } catch { }
             VillageNotify(t, "NOTÍCIA: " + rumor + " (" + where + (t.City != null ? " de " + t.City.name : "") + "), cumprindo a ordem de " + (t.V?.By ?? "?") + (how.StartsWith("no lugar") ? "" : "; " + how) + ".");
@@ -215,7 +215,7 @@ namespace WorldfallAIChat
         {
             var a = t.Npc;
             Main.LogInfo("[GodBox] ACTION create_village: falhou (" + reason + ") [" + Name(a) + "]");
-            try { ChatWindow.Toast("A nova vila NÃO foi fundada: " + reason + " (colono " + Name(a) + ").", 8f); } catch { }
+            try { ChatWindow.Toast(GbLang.T("A nova vila NÃO foi fundada: ", "The new village was NOT founded: ") + reason + GbLang.T(" (colono ", " (settler ") + Name(a) + ").", 8f); } catch { }
             try { Rumors.Add(t.City, "a tentativa de fundar uma nova vila com " + Name(a) + " fracassou: " + reason); } catch { }
             VillageNotify(t, "NOTÍCIA: a nova vila que " + (t.V?.By ?? "alguém") + " mandou fundar NÃO foi fundada (colono " + Name(a) + "): " + reason + ".");
         }

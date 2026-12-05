@@ -240,14 +240,14 @@ namespace WorldfallAIChat
             if (!Alive(t.Target))
             {
                 Main.LogInfo("[GodBox] ACTION order_kill: target dead [" + Name(t.Npc) + "]");
-                ChatWindow.Toast(Name(t.Target) + " morreu (ordem de matar cumprida por " + Name(t.Npc) + ").");
+                ChatWindow.Toast(Name(t.Target) + GbLang.T(" morreu (ordem de matar cumprida por ", " died (kill order carried out by ") + Name(t.Npc) + ").");
                 return true;
             }
             if (Dist(t.Npc, t.Target.current_tile) > 4f)
             {
                 if (!UnitHold.Active && !Go(t.Npc, t.Target.current_tile))
                 {
-                    if (++t.PathFails > 8) { ChatWindow.Toast(Name(t.Npc) + " não encontrou caminho até " + Name(t.Target) + "."); return true; }
+                    if (++t.PathFails > 8) { ChatWindow.Toast(Name(t.Npc) + GbLang.T(" não encontrou caminho até ", " found no path to ") + Name(t.Target) + "."); return true; }
                 }
                 else t.PathFails = 0;
             }

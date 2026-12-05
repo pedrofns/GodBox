@@ -2,12 +2,12 @@
 
 # GodBox
 
-Mod de WorldBox por Pedro Nogueira. Versão **0.8.2-alpha** (ALPHA).
+Mod de WorldBox por Pedro Nogueira. Versão **0.8.5** (ALPHA).
 [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3827692434) · [Changelog](CHANGELOG.md) · Licença [MIT](LICENSE)
 
 ## Português
 
-**⚠ ALPHA: espere bugs.** As falas são geradas por IA e podem sair estranhas ou erradas. Interface e respostas em português (pt-BR).
+**⚠ ALPHA: espere bugs.** As falas são geradas por IA e podem sair estranhas ou erradas. As respostas seguem o idioma do WorldBox (os 38 idiomas do jogo); a interface do mod está em português, inglês, espanhol, alemão, francês, russo e chinês (simplificado/tradicional), e em inglês nos demais.
 
 Seja Deus no WorldBox: converse por IA com qualquer criatura. Ela responde de acordo com quem é no jogo (espécie, idade, profissão, reino, cidade, família, traços, guerras), usa dados reais do mundo e lembra das conversas.
 
@@ -15,23 +15,25 @@ Seja Deus no WorldBox: converse por IA com qualquer criatura. Ela responde de ac
 - **Religião de Deus** com nome, nome de Deus, rituais do próprio jogo, símbolo e postura com outras fés.
 - **Profetas** que pregam e convertem cidades; **templos** e **livros sagrados** (com confirmação).
 - **Bênçãos e maldições** reais e ordens com prazo.
+- **Orações dos devotos**, **bolhas de conhecimento** (cada ser sabe o que os seus grupos sabem) e notícias e lendas do mundo.
 - **Reconhecimento pela fama:** com um corpo possuído, o NPC só sabe de você o que a sua fama real permite.
-- **Worldfall (opcional):** "Conversa livre (IA)" no menu E, primeira pessoa e ações do Worldfall pelo chat. **Não é obrigatório.** Sem ele o GodBox funciona como voz de Deus (sem primeira pessoa e sem Avatar).
+- **Worldfall (obrigatório):** "Conversa livre (IA)" no menu E, primeira pessoa e ações do Worldfall pelo chat.
 
 ### Instalação
 
 1. WorldBox com o **Modo Experimental** ligado e o **NeoModLoader (NML)**.
-2. **Ollama** (grátis, roda no seu PC, **não precisa de chave de API** e não vem junto com o mod): baixe em [ollama.com/download](https://ollama.com/download). No Prompt de Comando, rode `ollama pull qwen2.5:7b` e espere o download (~4,7 GB). Deixe o Ollama aberto enquanto joga.
-3. **Steam Workshop:** [inscreva-se na página do GodBox](https://steamcommunity.com/sharedfiles/filedetails/?id=3827692434) e abra o jogo. Tecla do chat: **F3** (ou o botão "Conversar com..." na janela da unidade).
-4. **Instalação manual:** baixe o zip da release (`GodBox_0.8.2-alpha.zip`) e extraia para `WorldBox/Mods/GodBox`, de modo que `mod.json` fique em `Mods/GodBox/mod.json`. Clonar este repositório nessa pasta também serve. Mantenha **só uma cópia** do mod (apague cópias manuais em `Mods/` se usar a Workshop).
+2. **Worldfall: Fantasy First Person** ([Oficina](https://steamcommunity.com/sharedfiles/filedetails/?id=3814551764)). É obrigatório; pela Oficina do GodBox ele é pedido junto.
+3. **Ollama** (grátis, roda no seu PC, **não precisa de chave de API** e não vem junto com o mod): baixe em [ollama.com/download](https://ollama.com/download). No Prompt de Comando, rode `ollama pull qwen2.5:7b` e espere o download (~4,7 GB). Deixe o Ollama aberto enquanto joga.
+4. **Steam Workshop:** [inscreva-se na página do GodBox](https://steamcommunity.com/sharedfiles/filedetails/?id=3827692434) e abra o jogo. Tecla do chat: **F3** (ou o botão "Conversar com..." na janela da unidade).
+5. **Instalação manual:** clone este repositório (ou baixe pelo botão **Code > Download ZIP**) em `WorldBox/Mods/GodBox`, de modo que `mod.json` fique em `Mods/GodBox/mod.json`. Mantenha **só uma cópia** do mod (apague cópias manuais em `Mods/` se usar a Workshop).
 
 **Hardware recomendado:** placa de vídeo com 8 GB de VRAM (NVIDIA/AMD) e 16 GB de RAM. Sem placa boa o Ollama roda na CPU, mas cada resposta pode levar dezenas de segundos.
 
-**Alternativa opcional (sem Ollama):** uma API paga compatível com OpenAI (OpenAI, xAI, OpenRouter…). **Só esse caminho usa chave, e cada jogador usa a SUA própria chave:** no `config.json` troque `base_url`, `model` e `api_key` e clique em "Recarregar config". O mod não traz chave nenhuma. Cada jogador usa o próprio Ollama ou a própria chave; nada é compartilhado entre jogadores.
+**Alternativa opcional (sem Ollama):** uma API compatível com OpenAI (OpenAI, xAI, OpenRouter, Groq…). **Só esse caminho usa chave, e cada jogador usa a SUA própria chave:** no `config.json` troque `base_url`, `model` e `api_key` e clique em "Recarregar config". O mod não traz chave nenhuma. Cada jogador usa o próprio Ollama ou a própria chave; nada é compartilhado entre jogadores.
 
 ## English
 
-**⚠ ALPHA: expect bugs.** Replies are AI-generated and can be odd or wrong. UI and replies are in Portuguese (pt-BR).
+**⚠ ALPHA: expect bugs.** Replies are AI-generated and can be odd or wrong. Replies follow the WorldBox language (all 38 game languages); the mod UI is in English, Portuguese, Spanish, German, French, Russian and Chinese (Simplified/Traditional), English for the rest.
 
 Be God in WorldBox: AI chat with any creature. It answers as who it is in the game (species, age, job, kingdom, city, family, traits, wars), uses real world data and remembers conversations.
 
@@ -39,34 +41,36 @@ Be God in WorldBox: AI chat with any creature. It answers as who it is in the ga
 - **God's religion**: name, God's name, the game's own rites, symbol, and stance towards other faiths.
 - **Prophets** who preach and convert cities; **temples** and **holy books** (with confirmation).
 - Real **blessings and curses**, and orders with deadlines.
+- **Devotees' prayers**, **knowledge circles** (each being knows what its groups know) and world news and legends.
 - **Renown-based recognition:** in a possessed body, NPCs only know what your real fame allows.
-- **Worldfall (optional):** "Conversa livre (IA)" in the E menu, first person, and Worldfall actions from the chat. **Not required.** Without it, GodBox works as God's voice (no first person, no Avatar).
+- **Worldfall (required):** "Conversa livre (IA)" in the E menu, first person, and Worldfall actions from the chat.
 
 ### Installation
 
 1. WorldBox with **Experimental Mode** on and **NeoModLoader (NML)**.
-2. **Ollama** (free, runs on your PC, **no API key needed**, not bundled with the mod): download it from [ollama.com/download](https://ollama.com/download). In Command Prompt, run `ollama pull qwen2.5:7b` and wait for the download (~4.7 GB). Keep Ollama running while you play.
-3. **Steam Workshop:** [subscribe on the GodBox page](https://steamcommunity.com/sharedfiles/filedetails/?id=3827692434) and start the game. Chat hotkey: **F3** (or the "Conversar com..." button in the unit window).
-4. **Manual install:** download the release zip (`GodBox_0.8.2-alpha.zip`) and extract it to `WorldBox/Mods/GodBox`, so `mod.json` sits at `Mods/GodBox/mod.json`. Cloning this repository into that folder does the same thing. Keep **only one copy** of the mod (remove any manual copy under `Mods/` if you use the Workshop).
+2. **Worldfall: Fantasy First Person** ([Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3814551764)). It is required; the GodBox Workshop page asks for it too.
+3. **Ollama** (free, runs on your PC, **no API key needed**, not bundled with the mod): download it from [ollama.com/download](https://ollama.com/download). In Command Prompt, run `ollama pull qwen2.5:7b` and wait for the download (~4.7 GB). Keep Ollama running while you play.
+4. **Steam Workshop:** [subscribe on the GodBox page](https://steamcommunity.com/sharedfiles/filedetails/?id=3827692434) and start the game. Chat hotkey: **F3** (or the "Conversar com..." button in the unit window).
+5. **Manual install:** clone this repository (or use **Code > Download ZIP**) into `WorldBox/Mods/GodBox`, so `mod.json` sits at `Mods/GodBox/mod.json`. Keep **only one copy** of the mod (remove any manual copy under `Mods/` if you use the Workshop).
 
 **Recommended hardware:** a GPU with 8 GB of VRAM (NVIDIA/AMD) and 16 GB of RAM. Without a capable GPU, Ollama runs on the CPU and each reply can take tens of seconds.
 
-**Optional alternative (no Ollama):** a paid OpenAI-compatible API (OpenAI, xAI, OpenRouter…). **Only this route uses a key, and each player uses their OWN key:** set `base_url`, `model` and `api_key` in `config.json` and click "Recarregar config". No key ships with the mod. Each player uses their own Ollama or their own key; nothing is shared between players.
+**Optional alternative (no Ollama):** an OpenAI-compatible API (OpenAI, xAI, OpenRouter, Groq…). **Only this route uses a key, and each player uses their OWN key:** set `base_url`, `model` and `api_key` in `config.json` and click "Recarregar config". No key ships with the mod. Each player uses their own Ollama or their own key; nothing is shared between players.
 
 ---
 
-# GodBox 0.8.2-alpha
+# GodBox 0.8.5
 
-> **ALPHA.** Versão de testes: espere bugs. As falas são geradas por IA e podem ser estranhas, erradas ou repetitivas. A interface e as respostas são em português.
+> **ALPHA.** Versão de testes: espere bugs. As falas são geradas por IA e podem ser estranhas, erradas ou repetitivas. As respostas seguem o idioma do WorldBox (os 38 idiomas do jogo); a interface do mod está em português, inglês, espanhol, alemão, francês, russo e chinês (simplificado/tradicional), e em inglês nos demais.
 
 **GodBox** (antes "Worldfall AI Chat"): seja Deus dentro do mundo do WorldBox. Fale com qualquer criatura usando uma IA (LLM);
 abençoe, amaldiçoe, declare guerras e pazes, crie a sua religião e espalhe-a por profetas, e caminhe entre os mortais como Avatar.
 O personagem responde de acordo com quem ele é no jogo (raça, idade, profissão, reino, cidade, família, traços, guerras…),
 lembra das conversas anteriores e, com o **Worldfall**, também usa as memórias e a opinião que o Worldfall guarda.
 
-- **Integrado ao Worldfall (recomendado): sem ele, funciona só como voz de Deus, sem primeira pessoa nem Avatar.** O Worldfall é uma dependência *opcional*.
+- **Requer o Worldfall: Fantasy First Person** (dependência obrigatória; na Oficina ele é baixado junto).
 - Você usa o **seu próprio modelo de IA**: por padrão o **Ollama** local com `qwen2.5:7b` (grátis, nada sai do seu PC), ou a sua própria chave de uma API compatível com OpenAI. O mod não traz chave nenhuma.
-- Versão 0.8.2-alpha, feita para WorldBox 0.51.2 (build 719) + NeoModLoader 1.2.1.1 + Worldfall 0.9.8.9.
+- Versão 0.8.5, feita para WorldBox 0.51.2 (build 719) + NeoModLoader 1.2.1.1 + Worldfall 0.9.10 (a 0.8.5 corrige a janela de conversa no Worldfall 0.9.9 ou mais novo).
 - **Novo nome, mesmos dados:** só o nome visível mudou. O nome da pasta de instalação não importa (`Mods\WorldfallAIChat`, `Mods\GodBox` ou a pasta da Workshop), mas **só pode haver uma cópia** do mod instalada. A pasta de dados continua `WorldfallAIChat` (config.json, memórias, crônicas e rumores seguem valendo, sem migração). O id interno do mod também não mudou.
 
 ---
@@ -163,6 +167,16 @@ Ficam de fora (use o menu E): árvore genealógica (painel), conselho "Show me" 
 Desligue com `"npc_actions_enabled": false` ou `"actions_two_pass": false`. `classifier_model` (vazio = o mesmo modelo) permite um modelo menor só para a decisão.
 
 
+
+### Novidades e correções da v0.8.3 (ainda não testada dentro do jogo)
+- **Idioma do jogo**: a interface do mod (chat, botões, avisos, janelas) e as respostas seguem o idioma do WorldBox (português se o jogo estiver em português, inglês nos demais). Novo padrão `"reply_language": "game"`; o idioma do Worldfall não é alterado. Configs antigas continuam valendo (o antigo padrão "português do Brasil" vira "game"; um idioma escolhido por você é mantido).
+- **Botão "?" (Ajuda)** na aba GodBox: um chat de ajuda com IA que responde só com o texto de ajuda do próprio mod.
+- **Orações dos devotos**: fiéis da religião de Deus às vezes rezam pedindo o que precisam de verdade (comida, cura, armadura, arma, bênção; misericórdia quando estão quase morrendo). Um pedido por vez no mundo, no máximo uma vez a cada 5 anos do jogo por devoto. Aparece um aviso na tela; abra o chat com o devoto e responda sim/não. Só no "sim" o efeito real acontece. Desligue com `"prayers": false`.
+- **Raízes da cultura (true_roots)**: quem tem raízes verdadeiras nunca muda de fé, nem pela voz de Deus, nem por pregação, nem por adoção da cidade; não entra na contagem. Uma religião nova começa só com o profeta.
+- **Corpo possuído**: quem você possui é só aquela pessoa: sem identidade nem poderes de Deus; se disser "sou Deus", o NPC não acredita.
+- **Animais falam como animais**: voz por espécie (com um guia curto), frases curtíssimas para a voz de Deus e só sons/gestos para outro mortal; sem fatos humanos (dinheiro, cidades) na boca de um bicho.
+- **Eras do mundo** entram na conversa.
+- **Correções do teste de 26/10**: o NPC não repete mais a voz de Deus ("meu profeta", "quem fala com você"), não inventa boatos ("ouvi dizer...") sem fonte, cidade só adota a fé com maioria real, rótulo de ação, profeta mal classificado, dica de oferta, homônimo do líder, nomes de Deus repetidos e o vazamento "Poderoso being".
 
 ### Novidades da v0.8.2-alpha (primeira versão pública)
 - **Padrão Ollama**: `http://localhost:11434/v1`, `qwen2.5:7b`, `api_key` vazia. Quem já tem `config.json` mantém os próprios valores.
@@ -406,13 +420,11 @@ Quando você conversar com o Raar, ele **sabe do recado**.
 
 ## 4. Idioma
 
-Por padrão, os personagens respondem em **português do Brasil** (`"reply_language": "português do Brasil"`).
-Nesse modo, as instruções para a IA também são escritas em português, o que ajuda muito os modelos locais pequenos.
+Por padrão (`"reply_language": "game"`), o mod segue o **idioma do WorldBox**: se o jogo estiver em português, a interface e as respostas são em **português do Brasil** (e as instruções para a IA também, o que ajuda muito os modelos locais pequenos). Desde a 0.8.4, em qualquer outro idioma do jogo (os 38 do WorldBox) as respostas vêm nesse idioma, com instruções em inglês e uma regra forte de idioma; a interface do mod está traduzida para espanhol, alemão, francês, russo e chinês (simplificado e tradicional) e fica em inglês nos demais. O idioma do Worldfall não é alterado.
 
 - Para o personagem responder **no idioma em que você escreve**, use `"reply_language": "auto"` (ou deixe vazio `""`).
-- Para fixar outro idioma: `"reply_language": "English"`, `"Español"` etc.
-- **Já tinha o mod instalado?** O `config.json` antigo não muda sozinho. Abra o arquivo e troque a linha
-  `"reply_language": ""` por `"reply_language": "português do Brasil"`. Depois clique em **"Recarregar config"**.
+- Para fixar um idioma: `"reply_language": "português do Brasil"`, `"English"`, `"Español"`, `"Deutsch"`, `"fr"`, `"中文"` etc. (vale mais que o idioma do jogo).
+- **Já tinha o mod instalado?** Nada a fazer: o antigo padrão `"português do Brasil"` passa a ser `"game"` automaticamente. Se quiser sempre português, mesmo com o jogo em inglês, escreva de novo `"português do Brasil"` e clique em **"Recarregar config"**.
 
 ### Modelos locais (Ollama) que falam bem português
 
@@ -476,7 +488,8 @@ O arquivo `config.example.json`, nesta pasta, mostra todos os campos com os valo
 | `extra_instructions` | Instruções extras para a IA, por exemplo "fale de forma medieval". |
 | `debug_log` | v0.8.2-alpha: grava no log as linhas de diagnóstico (classificador, detalhes das AÇÕES, reconhecimento, FACTOS, pedidos…). Padrão `false`. Avisos e erros são sempre gravados. Ligue (`true`) para mandar um log de bug. |
 | `debug_log_prompts` | Grava o prompt completo no log, para depurar (precisa de `debug_log`: `true`). |
-| `reply_language` | Idioma das respostas. Padrão `"português do Brasil"`. `"auto"` ou vazio = o mesmo idioma em que você escreve. |
+| `reply_language` | Idioma das respostas. Padrão `"game"` (segue o idioma do WorldBox; desde a 0.8.4, qualquer um dos 38). `"auto"` ou vazio = o mesmo idioma em que você escreve. Um nome de idioma (ex.: `"português do Brasil"`, `"English"`) fixa esse idioma. |
+| `prayers` | v0.8.3: os devotos da religião de Deus rezam de vez em quando (resposta sim/não no chat). Padrão `true`. |
 | `facts_block_enabled` | v5: envia dados reais do jogo (bloco FACTOS) e proíbe o modelo de inventar números. Padrão `true`. |
 | `log_facts_block` | Grava o bloco FACTOS no log do NML a cada mensagem, para conferir com o jogo (só com `debug_log`: `true`). Padrão `true`. |
 | `hold_units_while_chatting` | Mantém o NPC (e a sua criatura possuída) parado durante a conversa. Padrão `true`. |
@@ -532,9 +545,15 @@ O Worldfall é de s3cond2 (<https://worldfall3d.com>), "All Rights Reserved".
 
 ## English (short)
 
-**GodBox 0.8.2-alpha** (ALPHA: expect bugs; replies are AI-generated; UI and replies are in Portuguese by default) (formerly "Worldfall AI Chat"): be God inside the world. Talk to any WorldBox unit through an AI model, bless, curse, wage war and make peace, found your religion and spread it through prophets, and walk among mortals as an Avatar. Each unit has a persistent, summarized memory.
+**GodBox 0.8.3** (ALPHA: expect bugs; replies are AI-generated; UI and replies follow the WorldBox language: Portuguese if the game is in Portuguese, English otherwise) (formerly "Worldfall AI Chat"): be God inside the world. Talk to any WorldBox unit through an AI model, bless, curse, wage war and make peace, found your religion and spread it through prophets, and walk among mortals as an Avatar. Each unit has a persistent, summarized memory.
 **Worldfall recommended: without it, God-voice mode only, no first person or Avatar.** With Worldfall, the mod adds a **"Conversa livre (IA)"** option to Worldfall's E talk menu and feeds Worldfall's chronicle (kin, memories, opinion of you) into the prompt.
 Only the display name changed: the install folder (`Mods\WorldfallAIChat`), the data folder (`WorldfallAIChat`) and the internal mod id are unchanged, so existing config and memories carry over.
+
+**v0.8.3 (not yet tested in-game):**
+- **Game language**: the mod's UI and the replies follow WorldBox's language (Portuguese if the game is in Portuguese, English otherwise). New default `"reply_language": "game"`; Worldfall's own language is not changed; old configs keep working.
+- **"?" Help button** in the GodBox tab: an AI help chat grounded only in the mod's own help text.
+- **Devotee prayers**: followers of God's religion pray for real needs (food, healing, armour, weapon, blessing; mercy near death). One at a time, at most once per 5 game years per devotee; on-screen notice; answer yes/no in the chat; only "yes" has a real effect. `"prayers": false` turns it off.
+- **True roots** never convert and are not counted; a new religion starts with only the prophet. **A possessed body** is just that person (no God identity or powers). **Animals** talk like their species. **World eras** in dialogue. Fixes from the 26/10 test (mirroring God's voice, invented hearsay, city adoption only with a real majority, God-name collisions, "Poderoso being" leak, and more).
 
 **v0.8.2 (not yet tested in-game):**
 - **God's religion is formed only by you**: only by the "Religião de Deus" window or by making the first prophet, and always as a NEW game religion (never the faith the prophet or the city already followed). The game's own founding conversions (same species nearby) count as the prophet's conversions.
@@ -598,7 +617,7 @@ Only the display name changed: the install folder (`Mods\WorldfallAIChat`), the 
 **Requirements:**
 - WorldBox 0.51.2 with Experimental Mode on, and NeoModLoader;
 - an AI model: by default **Ollama** running locally with `qwen2.5:7b` (install from https://ollama.com/download, then `ollama pull qwen2.5:7b`; endpoint `http://localhost:11434/v1`), or your own OpenAI-compatible API key;
-- Worldfall (optional).
+- Worldfall: Fantasy First Person (required).
 
 **Install:**
 1. Subscribe on the Steam Workshop, or put this folder in `<WorldBox>/Mods/GodBox/` (only one copy of the mod at a time).
@@ -614,7 +633,7 @@ Only the display name changed: the install folder (`Mods\WorldfallAIChat`), the 
 - the "Conversar" button while a unit's window is open;
 - or **F3**.
 
-Characters reply in Brazilian Portuguese by default. Set `"reply_language": "auto"` (or empty) to mirror the language you write in, or e.g. `"English"` to force another language. While the chat is open the NPC (and your possessed unit) stand still facing each other; turn this off with `"hold_units_while_chatting": false`. Good 8 GB-VRAM Ollama models: `qwen2.5:7b`, `gemma3:4b`, `llama3.1:8b`.
+By default (`"reply_language": "game"`) characters reply in the game's language (since 0.8.4, any of the 38 WorldBox languages; the UI is translated into Spanish, German, French, Russian and Chinese besides English and Portuguese). Set `"reply_language": "auto"` (or empty) to mirror the language you write in, or e.g. `"English"` to force another language. While the chat is open the NPC (and your possessed unit) stand still facing each other; turn this off with `"hold_units_while_chatting": false`. Good 8 GB-VRAM Ollama models: `qwen2.5:7b`, `gemma3:4b`, `llama3.1:8b`.
 To use another provider, change `base_url` and `model`: xAI, OpenRouter, Ollama and LM Studio all work.
 
 Licensed under MIT. The mod contains no WorldBox or Worldfall code.

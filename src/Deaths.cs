@@ -36,6 +36,9 @@ namespace WorldfallAIChat
             [JsonProperty("mod_cause")] public string ModCause;
             [JsonProperty("x")] public int X;
             [JsonProperty("y")] public int Y;
+            [JsonProperty("parent1")] public long Parent1 = -1;   // v0.8.4: so families remember their dead children
+            [JsonProperty("parent2")] public long Parent2 = -1;
+            [JsonProperty("female")] public bool Female;
         }
         class Store { [JsonProperty("deaths")] public List<Rec> List = new List<Rec>(); }
 
@@ -174,6 +177,7 @@ namespace WorldfallAIChat
             try { r.Name = a.getName(); } catch { r.Name = "?"; }
             try { r.Species = FactsBuilder.Species(a); } catch { }
             try { r.Age = a.getAge(); } catch { }
+            try { r.Parent1 = a.data.parent_id_1; r.Parent2 = a.data.parent_id_2; r.Female = a.isSexFemale(); } catch { }
             try { if (a.city != null) { r.City = a.city.name; r.CityId = a.city.getID(); } } catch { }
             try { if (a.kingdom != null && a.kingdom.isCiv()) { r.Kingdom = a.kingdom.name; r.KingdomId = a.kingdom.getID(); } } catch { }
             try { r.X = a.current_tile.x; r.Y = a.current_tile.y; } catch { }
@@ -223,7 +227,8 @@ namespace WorldfallAIChat
         {
             var res = new List<Rec>();
             if (string.IsNullOrWhiteSpace(q)) return res;
-            foreach (var r in All()) if (r.Name != null && NameLookup.Score(q, NativeActions.Fold(r.Name)) >= min) res.Add(r);
+            string god = null; try { god = Gods.GodName(); } catch { }
+            foreach (var r in All()) if (r.Name != null && !(god != null && SafetyRules083.IsGodName(r.Name, god)) && NameLookup.Score(q, NativeActions.Fold(r.Name)) >= min) res.Add(r);
             res.Sort((x, y) => y.Year.CompareTo(x.Year));
             return res;
         }
@@ -387,7 +392,7 @@ namespace WorldfallAIChat
                 var c = npc?.city; if (c == null) return null;
                 var e = Elder(c); if (e == null) return null;
                 if (e != npc)
-                    return "O " + ElderTitle(e) + " de " + c.name + " é " + NameOf(e) + " (" + AgeOf(e) + " anos), a pessoa mais velha da cidade; " + (ElderTitle(e) == "anciã" ? "ela" : "ele")
+                    return (ElderTitle(e) == "anciã" ? "A anciã" : "O ancião") + " de " + c.name + " é " + NameOf(e) + " (" + AgeOf(e) + " anos), a pessoa mais velha da cidade; " + (ElderTitle(e) == "anciã" ? "ela" : "ele")
                          + " conhece a história antiga (reis e líderes passados, mortes antigas, fundação). Se perguntarem algo antigo que você não sabe, diga com honestidade que não sabe e sugira perguntar a " + NameOf(e) + ".";
                 return "VOCÊ é o(a) " + ElderTitle(e).ToUpperInvariant() + " de " + c.name + " (a pessoa mais velha da cidade, " + AgeOf(e) + " anos) e sabe disso. MEMÓRIA DO ANCIÃO (verdade do jogo, fatos na terceira pessoa): " + ElderMemory(npc, 2200);
             }
@@ -503,8 +508,10 @@ namespace WorldfallAIChat
             try { me = npc.getID(); cid = npc.city?.getID() ?? -1; kid = npc.kingdom?.getID() ?? -1; } catch { }
             var heard = new HashSet<string>();
             try { foreach (var t in Rumors.CityTexts(npc.city)) heard.Add(t); } catch { }
+            string god = null; try { god = Gods.GodName(); } catch { }
             foreach (var r in All().Reverse())
             {
+                if (god != null && SafetyRules083.IsGodName(r.Name, god)) continue;   // v0.8.3: a dead namesake of God is not news about God
                 bool k = r.KillerId == me || (cid >= 0 && r.CityId == cid) || (kid >= 0 && r.KingdomId == kid) || Rel(npc, r) != null;
                 if (!k && heard.Count > 0) { string sen = Sentence(r, true); k = heard.Contains(sen); }
                 if (k) yield return r;

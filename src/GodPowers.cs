@@ -279,6 +279,13 @@ namespace WorldfallAIChat
             }
             if (npc.subspecies == null || !npc.subspecies.has_advanced_memory) { res.Reason = "esta espécie não pode ter religião"; return; }
             if (Defies(npc, cfg, res, "recusou o chamado para ser profeta")) return;
+            // v0.8.4 (item 11): 'true roots' (culture trait, game data) never convert, not even when God chooses them as prophet
+            if (GodFaith.TrueRoots(npc) && !(npc.hasReligion() && GodReligion() != null && npc.religion == GodReligion()))
+            {
+                res.Outcome = "recusado"; res.Reason = "tem raízes verdadeiras (traço da cultura): nunca troca de fé, nem para ser profeta";
+                Main.LogInfo("[GodBox] make_prophet refused: " + Name(npc) + " has 'true roots' (culture trait) and never converts.");
+                return;
+            }
 
             // v0.8.2 (L): God's religion is formed ONLY by the window or by make_prophet, and it is always a NEW game
             // religion. It is never an existing religion adopted from the prophet or the city (the old "adopt" path made
@@ -299,13 +306,9 @@ namespace WorldfallAIChat
                 if (wanted != null) try { rel.setName(wanted); } catch { }
                 g.ReligionId = rel.getID(); g.ReligionName = RelName(rel);
                 npc.setReligion(rel); try { rel.countConversion(); } catch { }
-                // the game's plot then converts same-species units around the founder (overriding their faith): do the same and COUNT them
-                var before = new List<Actor>();
-                try { foreach (var u in rel.getUnitFromChunkForConversion(npc)) if (u != null && u != npc && u.religion != rel) before.Add(u); } catch { }
-                try { rel.forceConvertSameSpeciesAroundUnit(npc); } catch (Exception e) { Main.LogWarning("[GodBox] forceConvertSameSpeciesAroundUnit failed: " + e.Message); }
-                foreach (var u in before) try { if (u.isAlive() && u.religion == rel) around++; } catch { }
-                if (around > 0) g.AddConversions(id, around);
-                Main.LogInfo("[GodBox] God's religion FOUNDED by make_prophet: " + RelName(rel) + " (id " + rel.getID() + ", new game religion), prophet " + Name(npc) + (oldRel != null ? " left " + oldRel : "") + "; " + around + " same-species unit(s) around converted by the game's founding.");
+                // v0.8.3: the faith starts with ONLY its prophet (no forceConvertSameSpeciesAroundUnit: 26/10 it converted 68
+                // elves at once, bypassing 'true roots'). Everybody else joins by preaching / the game's own conversion.
+                Main.LogInfo("[GodBox] God's religion FOUNDED by make_prophet: " + RelName(rel) + " (id " + rel.getID() + ", new game religion), prophet " + Name(npc) + (oldRel != null ? " left " + oldRel : "") + "; it starts with the prophet only.");
             }
             else if (npc.religion != rel) { npc.setReligion(rel); try { rel.countConversion(); } catch { } }
             var gifts = ProphetGifts(npc, "made prophet");   // v0.8.0: blessed + chosen_one + super_health + immortal (real addTrait)
@@ -339,7 +342,7 @@ namespace WorldfallAIChat
         /// GodFaith.ConvertChance (stance, traits, temple, kingdom/city religion). cfg chance scales it (0.35 = x1).</summary>
         static int ConvertAround(Actor npc, Religion rel, float radius, float chance, int max)
         {
-            int n = 0, seen = 0, eligible = 0; double sumP = 0; string sample = null;
+            int n = 0, seen = 0, eligible = 0, rootsSeen = 0; double sumP = 0; string sample = null; LastRootsBlocked = 0; LastEligible = 0;
             float scale = Mathf.Clamp(chance / 0.35f, 0.3f, 2f);
             foreach (var u in Finder.getUnitsFromChunk(npc.current_tile, Math.Max(1, (int)Math.Ceiling(radius / 16f)), radius, true))
             {
@@ -349,21 +352,22 @@ namespace WorldfallAIChat
                 try { if (u.kingdom != null && npc.kingdom != null && u.kingdom != npc.kingdom && u.kingdom.isEnemy(npc.kingdom)) continue; } catch { }
                 bool mind = false; try { mind = u.hasSubspecies() && u.subspecies.has_advanced_memory; } catch { }
                 if (!mind) continue;
+                if (GodFaith.TrueRoots(u)) { rootsSeen++; continue; }   // v0.8.3: never eligible (checked before the roll)
                 float p = GodFaith.ConvertChance(u, npc, out string why) * scale;
                 if (p <= 0f) continue;
                 eligible++; sumP += p; if (sample == null) sample = Name(u) + ": " + why + (scale != 1f ? " x" + scale.ToString("0.00") : "");
                 if (Rng.NextDouble() >= p) continue;
-                bool roots = false; try { roots = u.hasCulture() && !u.culture.isPossibleToConvertToOtherMeta(); } catch { }
-                if (roots) continue;
                 bool ok = false; try { ok = u.tryToConvertToReligion(rel); } catch { }
                 if (ok && u.religion != rel) { try { u.setReligion(rel); } catch { } }
                 if (u.religion == rel) n++;
             }
-            if (seen > 0) Main.LogInfo("[GodBox] PREACH odds near " + Name(npc) + ": " + seen + " nearby, " + eligible + " eligible, avg " + (eligible > 0 ? (sumP / eligible).ToString("0.00") : "-") + (sample != null ? " (ex. " + sample + ")" : "") + " -> " + n + " converted.");
+            LastRootsBlocked = rootsSeen; LastEligible = eligible;
+            if (seen > 0) Main.LogInfo("[GodBox] PREACH odds near " + Name(npc) + ": " + seen + " nearby, " + rootsSeen + " with 'true roots' (never convert), " + eligible + " eligible, avg " + (eligible > 0 ? (sumP / eligible).ToString("0.00") : "-") + (sample != null ? " (ex. " + sample + ")" : "") + " -> " + n + " converted.");
             if (n > 0) { try { var g = MemoryStore.God(); if (g.Prophets.Contains(npc.getID())) g.AddConversions(npc.getID(), n); } catch { } }
             return n;
         }
 
+        static int LastRootsBlocked, LastEligible;
         [ThreadStatic] static bool _hereOnly;
         /// <summary>v0.8.2 (F7): "teleporte-se para X e pregue lá": preach where the prophet now stands (no walk home to the temple, no redirect).</summary>
         public static void PreachHere(Actor npc, DialogueConfig cfg, WorldfallActions.Result res)
@@ -386,17 +390,18 @@ namespace WorldfallAIChat
                 if (!_hereOnly && scope != "reino" && npc.city != null && rel == CurrentReligion() && GodFaith.FullyFollows(npc.city, rel, npc))
                 {
                     string home = npc.city.name;
+                    string whyNone = GodFaith.NoTargetsWhy(npc.city, rel, npc);
                     string err = GodFaith.StartMission(npc, null, true, new[] { npc.city.getID() });
                     if (err != null)
                     {
                         res.Outcome = "sem_efeito";
-                        res.Reason = "todos em " + home + " já seguem a fé, e " + err;
+                        res.Reason = whyNone + ", e " + err;
                         Main.LogInfo("[GodBox] ACTION preach: " + Name(npc) + " - nobody left to convert in " + home + " or nearby (" + err + ").");
                         return;
                     }
                     string dest = GodFaith.MissionFact(npc);
                     res.Outcome = "em_andamento";
-                    res.Changes.Add("todos em " + home + " que podem se converter já seguem a fé; " + (dest ?? "o profeta partiu para pregar em outra cidade"));
+                    res.Changes.Add(whyNone + "; " + (dest ?? "o profeta partiu para pregar em outra cidade"));
                     res.Reason = "prega quando chegar, com o mundo rodando";
                     Main.LogInfo("[GodBox] ACTION preach: " + Name(npc) + " - " + home + " already follows; walking to the nearest city with people to convert.");
                     return;
@@ -423,7 +428,7 @@ namespace WorldfallAIChat
                 var lines = new List<string>();
                 foreach (var c in cities)
                 {
-                    int conv = 0, total = 0;
+                    int conv = 0, total = 0, rootsC = 0;
                     foreach (var u in c.getUnits().ToList())
                     {
                         if (u == null || !u.isAlive() || u == npc) continue;
@@ -431,21 +436,21 @@ namespace WorldfallAIChat
                         if (u.religion == rel) continue;
                         bool mind = false; try { mind = u.hasSubspecies() && u.subspecies.has_advanced_memory; } catch { }
                         if (!mind) continue;
+                        if (GodFaith.TrueRoots(u)) { rootsC++; continue; }   // v0.8.3: before the roll
                         float p = GodFaith.ConvertChance(u, npc) * Mathf.Clamp(cfg.PreachCityShare / 0.5f, 0.3f, 2f) * 0.6f;
                         if (Rng.NextDouble() >= p) continue;
-                        bool roots = false; try { roots = u.hasCulture() && !u.culture.isPossibleToConvertToOtherMeta(); } catch { }
-                        if (roots) continue;
                         try { if (u.tryToConvertToReligion(rel) && u.religion != rel) u.setReligion(rel); } catch { }
                         if (u.religion == rel) conv++;
                     }
                     citizens += conv;
                     int fol = 0; try { fol = c.getUnits().Count(x => x != null && x != npc && x.isAlive() && x.religion == rel); } catch { }   // v0.8.2 (G): same base as total
                     bool was = false; try { was = c.getReligion() == rel; } catch { }
-                    bool adopts = !was && conv > 0 && total > 0 && fol * 2 >= total;
+                    bool adopts = SafetyRules083.CityAdopts(was, fol, total);   // v0.8.3: majority is enough (26/10: 68/83 and "did NOT adopt")
                     if (adopts) { try { c.setReligion(rel); adopts = c.getReligion() == rel; } catch { adopts = false; } }
                     if (adopts || was) adopted++;
-                    Main.LogInfo("[GodBox] PREACH city " + c.name + ": " + conv + " converted, " + fol + "/" + total + " followers" + (was ? " (already the city's faith)" : adopts ? " (new majority: city adopted)" : " (no majority: city did NOT adopt)") + ".");
-                    lines.Add(c.name + ": " + fol + " de " + total + " moradores seguem " + RelName(rel) + (adopts ? " e a cidade adotou a fé" : was ? " (a cidade já seguia a fé)" : ", a cidade ainda não adotou a fé"));
+                    Main.LogInfo("[GodBox] PREACH city " + c.name + ": " + conv + " converted, " + fol + "/" + total + " followers" + (rootsC > 0 ? ", " + rootsC + " with 'true roots'" : "") + (was ? " (already the city's faith)" : adopts ? " (majority: city adopted)" : " (no majority: city did NOT adopt)") + ".");
+                    lines.Add(c.name + ": " + fol + " de " + total + " moradores seguem " + RelName(rel) + (adopts ? " e a cidade adotou a fé" : was ? " (a cidade já seguia a fé)" : ", a cidade ainda não adotou a fé")
+                        + (rootsC > 0 ? "; " + rootsC + " têm raízes verdadeiras e nunca se convertem" : ""));
                 }
                 bool kingdomAdopts = false;
                 if (scope == "reino" && npc.kingdom != null && cities.Count > 0 && adopted * 2 > cities.Count && npc.kingdom.getReligion() != rel)
@@ -456,6 +461,8 @@ namespace WorldfallAIChat
                 if (scope == "reino") res.Changes.Add(kingdomAdopts ? "o reino " + npc.kingdom.name + " adotou " + RelName(rel) : "o reino " + (npc.kingdom?.name ?? "?") + " ainda NÃO adotou " + RelName(rel) + " (" + adopted + " de " + cities.Count + " cidades seguem a fé)");
             }
             res.Changes.Add(now + " pessoa(s) convertida(s) agora");
+            if (now == 0 && LastRootsBlocked > 0 && LastEligible == 0)   // v0.8.3: say plainly why nobody converts (elves etc.)
+                res.Changes.Add("ninguém por perto pode se converter: " + LastRootsBlocked + " pessoa(s) ali têm raízes verdadeiras (cultura do jogo) e estão convictas da fé em outro deus");
             _preach.RemoveAll(p => p.Npc == npc);
             float t = Time.unscaledTime;
             _preach.Add(new PreachTask { Npc = npc, Rel = rel, Until = t + Math.Max(10f, cfg.PreachSeconds), Next = t + Math.Max(2f, cfg.PreachIntervalSeconds), Converted = now });
@@ -495,7 +502,9 @@ namespace WorldfallAIChat
                     {
                         _preach.RemoveAt(i);
                         string gnm = null; try { gnm = Gods.GodName(); } catch { }
-                        string msg = Name(p.Npc) + (gnm != null ? ", profeta de " + gnm + "," : "") + " terminou de pregar: " + p.Converted + " convertido(s) a " + RelName(p.Rel) + (alive ? "" : " (interrompido)");
+                        string msg = GbLang.IsPt
+                            ? Name(p.Npc) + (gnm != null ? ", profeta de " + gnm + "," : "") + " terminou de pregar: " + p.Converted + " convertido(s) a " + RelName(p.Rel) + (alive ? "" : " (interrompido)")
+                            : Name(p.Npc) + (gnm != null ? ", prophet of " + gnm + "," : "") + " finished preaching: " + p.Converted + " converted to " + RelName(p.Rel) + (alive ? "" : " (interrupted)");   // v0.8.4 (item 11)
                         Main.LogInfo("[GodBox] ACTION preach: ended | " + msg);
                         ChatWindow.Toast(msg);
                         continue;

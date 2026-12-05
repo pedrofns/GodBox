@@ -146,13 +146,13 @@ namespace WorldfallAIChat
         {
             string f = Clean082(text);
             if (f.Length == 0 || f.Length > 70) return false;
-            if (Regex.IsMatch(f, @"\b(nao|nunca|jamais|depois|agora nao|ainda nao)\b", CI)) return false;
-            return Regex.IsMatch(f, @"^(sim|quero|desejo|faca|facam|pode|claro|com certeza|certamente|isso|exato|por favor|seria bom|seria otimo|eu quero|eu desejo|que assim seja|assim seja|erga|ergam|construa|construam|escreva|escrevam|va em frente|vai em frente|ordeno|aceito|e o que desejo)\b", CI);
+            if (Regex.IsMatch(f, @"\b(nao|nunca|jamais|depois|agora nao|ainda nao|not|never|later)\b", CI)) return false;
+            return Regex.IsMatch(f, @"^(sim|quero|desejo|faca|facam|pode|claro|com certeza|certamente|isso|exato|por favor|seria bom|seria otimo|eu quero|eu desejo|que assim seja|assim seja|erga|ergam|construa|construam|escreva|escrevam|va em frente|vai em frente|ordeno|aceito|e o que desejo|yes|yeah|yep|sure|of course|please|do it|go ahead|i do|i want)\b", CI);
         }
         public static bool IsPlainNo(string text)
         {
             string f = Clean082(text);
-            return f.Length > 0 && f.Length <= 70 && Regex.IsMatch(f, @"^(nao|agora nao|ainda nao|nunca|jamais|depois|mais tarde|nao quero|nao desejo|nao e preciso|nao precisa)\b", CI);
+            return f.Length > 0 && f.Length <= 70 && Regex.IsMatch(f, @"^(nao|agora nao|ainda nao|nunca|jamais|depois|mais tarde|nao quero|nao desejo|nao e preciso|nao precisa|no\W*$|no thanks|no,|nope|not now|never|later)\b", CI);
         }
 
         /// <summary>v0.8.2 (K): the NPC's reply ASKS God whether he wants a temple or a holy book ("temple"/"book"/null).</summary>

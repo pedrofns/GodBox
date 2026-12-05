@@ -153,8 +153,9 @@ namespace WorldfallAIChat
             if (req.Id == "preach")
             {
                 string k = null, r = null; try { k = npc.kingdom?.name; r = npc.religion?.name; } catch { }
-                return pt ? "impor a religião " + (r ?? "do profeta") + " ao reino inteiro" + (k != null ? " (" + k + ")" : "") + ": todas as cidades e o reino mudam de religião, e parte do povo se converte na hora"
-                          : "impose the religion on the whole kingdom";
+                // v0.8.3 (26/10 bug d): it is a normal sermon in every city of the kingdom; nothing is imposed
+                return pt ? "pregar a religião " + (r ?? "do profeta") + " pelas cidades do reino" + (k != null ? " (" + k + ")" : "") + ": parte de quem pode se converter se converte; cada cidade só adota a fé se a maioria seguir, e o reino só se a maioria das cidades seguir"
+                          : "preach the religion in the cities of the kingdom: some of those who can convert do; a city adopts the faith only with a majority";
             }
             if (req.Id == "kill")
                 return pt ? "MATAR " + Name(npc) + " para sempre (irreversível)" + (Regex.IsMatch(Fold(req.Target ?? ""), "raio|relamp|trova|fulmin") ? ", com um raio" : "")
@@ -408,6 +409,14 @@ namespace WorldfallAIChat
                 if (Regex.IsMatch(q, @"^(meu |seu |nosso |teu )?(rei|rainha|soberano|monarca|king|queen)\b")) return npc.kingdom?.king;
                 if (Regex.IsMatch(q, @"^(meu |seu |nosso |teu )?(lider|prefeito|chefe da cidade|governante|leader)\b")) return npc.city?.leader;
                 if (Regex.IsMatch(q, @"^(eu|mim|me|comigo|me)$") && you != null) return you;
+                if (Regex.IsMatch(q, @"^(o |a |meu |minha |seu |sua )?(profeta|profetisa|prophet)$"))
+                {   // v0.8.3: "o profeta" = the nearest living prophet of God
+                    Actor bp = null; float bd = float.MaxValue;
+                    foreach (var p in GodFaith.LivingProphets()) { if (p == npc) continue; float dd = Dist(npc, p.current_tile); if (dd < bd) { bd = dd; bp = p; } }
+                    if (bp != null) return bp;
+                }
+                var godN = Gods.GodName();   // v0.8.3: God's name is never a person of the world (26/10: dead unit "Eua")
+                if (godN != null && Fold(godN) == q) return null;
             }
             catch { }
             Actor best = null; int bestScore = 0; float bestD = float.MaxValue;
@@ -554,6 +563,9 @@ namespace WorldfallAIChat
         // ---------- relay a message (v7) ----------
         static void RelayMessage(Actor npc, Actor you, string target, string message, DialogueConfig cfg, WorldfallActions.Result res)
         {
+            string godN = null; try { godN = Gods.GodName(); } catch { }
+            if (godN != null && SafetyRules083.IsGodName(target, godN))
+            { res.Outcome = "sem_efeito"; res.Reason = godN + " é o nome de Deus, não de uma pessoa do mundo: o recado é para o próprio Deus, que já ouve tudo"; return; }   // v0.8.3
             var t = FindUnit(target, npc, you, out _);
             if (t == null) { res.Reason = string.IsNullOrWhiteSpace(target) ? "não disse para quem é o recado" : "ninguém chamado \"" + target + "\" existe neste mundo"; return; }
             if (t == npc) { res.Outcome = "sem_efeito"; res.Reason = "o recado é para o próprio personagem"; return; }
@@ -614,7 +626,7 @@ namespace WorldfallAIChat
         // ---------- v0.7.4: favorite star on a person ----------
         /// <summary>Puts WorldBox's favorite star on the unit (and the Worldfall map ping when the player has a body).
         /// Reports what WE added, so we never unstar someone Pedro starred himself.</summary>
-        static bool MarkStar(Actor unit, bool withPing, out bool starAdded, out bool pingAdded)
+        internal static bool MarkStar(Actor unit, bool withPing, out bool starAdded, out bool pingAdded)
         {
             starAdded = false; pingAdded = false;
             if (unit == null || !Alive(unit)) return false;
@@ -862,7 +874,7 @@ namespace WorldfallAIChat
         static void Done(Task t, string id, string outcome, string reason)
         {
             Main.LogInfo("[GodBox] ACTION " + id + ": " + outcome + " (" + reason + ") [" + Name(t.Npc) + "]");
-            if (outcome != "feito") try { ChatWindow.Toast(Name(t.Npc) + ": " + reason + "."); } catch { }
+            if (outcome != "feito") try { ChatWindow.Toast(Name(t.Npc) + ": " + (GbLang.IsPt ? reason : SafetyRules084.ResultTextEn(reason)) + "."); } catch { }   // v0.8.4 (item 11)
         }
 
         /// <summary>Called every frame from Main.Update. Cheap when there is nothing to do.</summary>
@@ -894,10 +906,10 @@ namespace WorldfallAIChat
                         {   // "after some game time" the word gets there anyway
                             Rumors.Deliver(t.Target, t.Job + " (chegou por viajantes)");
                             Main.LogInfo("[GodBox] ACTION relay_message: delivered by travellers (time) [" + Name(t.Target) + "]");
-                            ChatWindow.Toast("O recado chegou a " + Name(t.Target) + " por viajantes.");
+                            ChatWindow.Toast(GbLang.T("O recado chegou a ", "The message reached ") + Name(t.Target) + GbLang.T(" por viajantes.", " through travellers."));
                         }
-                        else if (t.Kind == "goto") { Main.LogInfo("[GodBox] ACTION go_to: gave up (time) [" + Name(t.Npc) + "]"); ChatWindow.Toast(Name(t.Npc) + " não chegou a " + t.Job + " a tempo."); }
-                        else if (t.Kind == "summon") { Main.LogInfo("[GodBox] ACTION summon: gave up (time) [" + Name(t.Npc) + "]"); ChatWindow.Toast(Name(t.Npc) + " não chegou a tempo e desistiu do chamado."); }
+                        else if (t.Kind == "goto") { Main.LogInfo("[GodBox] ACTION go_to: gave up (time) [" + Name(t.Npc) + "]"); ChatWindow.Toast(Name(t.Npc) + GbLang.F(" não chegou a {0} a tempo.", " did not reach {0} in time.", t.Job)); }
+                        else if (t.Kind == "summon") { Main.LogInfo("[GodBox] ACTION summon: gave up (time) [" + Name(t.Npc) + "]"); ChatWindow.Toast(Name(t.Npc) + GbLang.T(" não chegou a tempo e desistiu do chamado.", " did not arrive in time and gave up.")); }
                         else Main.LogInfo("[GodBox] ACTION " + t.Kind + ": ended (time) [" + Name(t.Npc) + "]");
                     }
                     else if (now >= t.Next)
@@ -944,7 +956,7 @@ namespace WorldfallAIChat
                                 {
                                     remove = true;
                                     Main.LogInfo("[GodBox] ACTION summon: failed (no path) [" + Name(t.Npc) + "]");
-                                    ChatWindow.Toast(Name(t.Npc) + " não encontrou caminho até " + Name(t.Target) + ".");
+                                    ChatWindow.Toast(Name(t.Npc) + GbLang.T(" não encontrou caminho até ", " found no path to ") + Name(t.Target) + ".");
                                 }
                                 break;
                             case "relay":
@@ -957,7 +969,7 @@ namespace WorldfallAIChat
                                     remove = true;
                                     Rumors.Deliver(t.Target, t.Job);
                                     Main.LogInfo("[GodBox] ACTION relay_message: delivered [" + Name(t.Npc) + " -> " + Name(t.Target) + "]");
-                                    ChatWindow.Toast(Name(t.Npc) + " entregou o recado a " + Name(t.Target) + ".");
+                                    ChatWindow.Toast(Name(t.Npc) + GbLang.T(" entregou o recado a ", " delivered the message to ") + Name(t.Target) + ".");
                                     break;
                                 }
                                 if (!UnitHold.Active) Go(t.Npc, t.Target.current_tile);

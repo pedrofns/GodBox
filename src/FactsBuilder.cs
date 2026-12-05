@@ -57,6 +57,17 @@ namespace WorldfallAIChat
             });
         }
 
+        /// <summary>v0.8.3: the 26/10 "leader shown as plebeu" case was a NAMESAKE (another elf also called Hari led the city):
+        /// say so, so the NPC does not take the other person's post as its own.</summary>
+        internal static string Namesake(Actor other, Actor npc, bool pt)
+        {
+            string n = S(() => other.getName());
+            string mine = S(() => npc?.getName());
+            if (n != null && mine != null && other != npc && string.Equals(n.Trim(), mine.Trim(), StringComparison.OrdinalIgnoreCase))
+                return n + (pt ? " (OUTRA pessoa com o mesmo nome que você, NÃO é você; você não tem o cargo dela)" : " (ANOTHER person with your same name, NOT you; you do not hold that post)");
+            return n;
+        }
+
         internal static string Job(Actor a, bool pt)
         {
             return S(() =>
@@ -74,6 +85,7 @@ namespace WorldfallAIChat
         {
             if (asset == null) return null;
             if (pt) { var p = S(() => GameLocalePt.Species(asset)); if (p != null) return p; }
+            var g = S(() => GameLocale.Species(asset, GameLocale.ReplyCode(Main.Cfg))); if (g != null) return g;   // v0.8.4 (multilanguage)
             return S(() => asset.getTranslatedName()) ?? S(() => asset.id);
         }
 
@@ -176,7 +188,7 @@ namespace WorldfallAIChat
                 L("Guerreiros da sua cidade", "Warriors in your city", S(() => city.countWarriors()));
                 L("Comida guardada na sua cidade", "Food stored in your city", S(() => city.countFoodTotal()));
                 L("Moradores da sua cidade por grupo", "Your city's people by group", Breakdown(V(() => (IEnumerable<Actor>)city.units), pt));
-                L("Líder da sua cidade", "Leader of your city", S(() => city.leader == null ? (pt ? "nenhum no momento" : "none right now") : city.leader == npc ? (pt ? "você mesmo" : "you") : city.leader.getName()));
+                L("Líder da sua cidade", "Leader of your city", S(() => city.leader == null ? (pt ? "nenhum no momento" : "none right now") : city.leader == npc ? (pt ? "você mesmo" : "you") : Namesake(city.leader, npc, pt)));
             }
             else if (npc != null) L("Sua cidade", "Your city", pt ? "nenhuma (você não mora em cidade)" : "none (you live in no city)");
 
@@ -206,7 +218,7 @@ namespace WorldfallAIChat
                     return names.Count == 0 ? null : string.Join(", ", names);
                 }));
                 L("Guerreiros do seu reino", "Warriors in your kingdom", S(() => kingdom.countTotalWarriors()));
-                L("Rei/rainha do seu reino", "Ruler of your kingdom", S(() => kingdom.king == null ? (pt ? "nenhum no momento" : "none right now") : kingdom.king == npc ? (pt ? "você mesmo" : "you") : kingdom.king.getName()));
+                L("Rei/rainha do seu reino", "Ruler of your kingdom", S(() => kingdom.king == null ? (pt ? "nenhum no momento" : "none right now") : kingdom.king == npc ? (pt ? "você mesmo" : "you") : Namesake(kingdom.king, npc, pt)));
                 L("Capital do seu reino", "Capital of your kingdom", S(() => kingdom.capital?.name));
                 L("Guerras do seu reino", "Your kingdom's wars", S(() =>
                 {
@@ -295,6 +307,27 @@ namespace WorldfallAIChat
                 if (!sapient) L("Você entende quem fala", "You understand the speaker", pt ? "Sim: mesmo sendo um bicho/criatura, você ENTENDE essa voz e consegue responder com palavras simples" : "Yes: although a creature, you UNDERSTAND this voice and answer in simple words");   // v0.8.2 (D)
             }
             if (npc != null) L("Religião e deus", "Religion and god", Gods.FactsFor(npc, pt));   // v0.7.6
+            if (npc != null && GodFaith.TrueRoots(npc))   // v0.8.3 (item 2): culture trait 'true roots' (game data)
+            {
+                bool follows = false; try { var gr = GodPowers.CurrentReligion(); follows = gr != null && npc.religion == gr; } catch { }
+                L("Raízes da sua cultura", "Your culture's roots", pt
+                    ? "sua cultura tem RAÍZES VERDADEIRAS (traço real do jogo): você nunca troca de fé" + (follows ? "." : ", convicto(a) da fé que já tem" + (npc.hasReligion() ? " (" + S(() => npc.religion.name) + ")" : "") + " e no deus dela. Se alguém pregar outra fé, você recusa com calma: não se converte, não se diz convencido(a), não se diz seguidor(a).")
+                    : "your culture has TRUE ROOTS (real game trait): you never change faith" + (follows ? "." : ", convinced of the faith you already have and its god. If someone preaches another faith, you calmly refuse; you do not convert."));
+            }
+            try { var era = WorldEra.FactsLine(pt); if (era != null) sb.AppendLine(era); } catch { }   // v0.8.3 (item 6)
+            if (npc != null)
+            {   // v0.8.3 (item 7): manner of speech of the species (only HOW to speak; facts still come from here)
+                string sid = S(() => npc.asset.id);
+                string g = SpeciesVoice.Guide(sid, pt);
+                if (g == null)
+                {
+                    bool carn = false, herb = false;
+                    try { carn = npc.subspecies != null && npc.subspecies.hasTrait("diet_carnivore"); } catch { }
+                    try { herb = npc.subspecies != null && npc.subspecies.hasTrait("diet_herbivore"); } catch { }
+                    g = SpeciesVoice.Generic(carn, herb, pt);
+                }
+                if (g != null) L("Jeito de falar da sua espécie (só o tom, não fatos)", "Your species' way of speaking (tone only, not facts)", g);
+            }
             if (npc != null)
             {   // v0.7.8: the real numbers of the last blessing/curse, for "o que minha bênção mudou?"
                 UnitMemory lm = null; try { lm = MemoryStore.Get(npc); } catch { }

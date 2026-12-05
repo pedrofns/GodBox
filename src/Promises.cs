@@ -92,7 +92,9 @@ namespace WorldfallAIChat
                 string nm = SafeName(npc);
                 Main.LogInfo("[GodBox] promise kept on arrival: " + p.RewardId + " -> " + res.Outcome + (res.Changes.Count > 0 ? " (" + string.Join("; ", res.Changes) + ")" : "") + (string.IsNullOrEmpty(res.Reason) ? "" : " [" + res.Reason + "]") + " [" + nm + "]");
                 bool ok = res.Outcome == "feito";
-                ChatWindow.Toast(ok ? "Deus cumpriu a promessa: " + nm + " chegou a " + p.Dest + " e " + PastPt(p.RewardId) + "." : "A promessa a " + nm + " não pôde ser cumprida: " + (res.Reason ?? res.Outcome) + ".");
+                ChatWindow.Toast(GbLang.IsPt
+                    ? (ok ? "Deus cumpriu a promessa: " + nm + " chegou a " + p.Dest + " e " + PastPt(p.RewardId) + "." : "A promessa a " + nm + " não pôde ser cumprida: " + (res.Reason ?? res.Outcome) + ".")
+                    : (ok ? "God kept the promise: " + nm + " reached " + p.Dest + " and " + PastEn(p.RewardId) + "." : "The promise to " + nm + " could not be kept: " + SafetyRules084.ResultTextEn(res.Reason ?? res.Outcome) + "."));   // v0.8.4 (item 11)
                 Rumors.Deliver(npc, ok
                     ? "Você chegou a " + p.Dest + " como Deus mandou, e Deus cumpriu a promessa: " + string.Join("; ", res.Changes.Take(3))
                     : "Você chegou a " + p.Dest + " como Deus mandou, mas a promessa (" + p.RewardPt + ") não se cumpriu: " + (res.Reason ?? res.Outcome));
@@ -118,6 +120,8 @@ namespace WorldfallAIChat
                 if (Time.unscaledTime - kv.Value.Added > 3f && !NativeActions.HasTask(a, "goto")) Drop(a, "the walk ended without arriving");
             }
         }
+
+        static string PastEn(string id) => id == "lift_curse" ? "the curse was lifted" : id == "heal" ? "was healed" : id == "bless" ? "was blessed" : id == "give_item" ? "received the gift" : "received the promised gift";
 
         static string PastPt(string id)
         {

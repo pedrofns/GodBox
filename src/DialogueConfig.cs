@@ -28,7 +28,9 @@ namespace WorldfallAIChat
         // ---------- Language ----------
         // Default: Brazilian Portuguese. "auto" (or empty) = answer in the same language the player writes in.
         // Any other value forces that language, e.g. "English", "Español".
-        [JsonProperty("reply_language")] public string ReplyLanguage = "português do Brasil";
+        [JsonProperty("reply_language")] public string ReplyLanguage = "game";   // v0.8.3: "game" = follow WorldBox's language (Portuguese or English); "auto" = the player's language; or a fixed language name
+        /// <summary>v0.8.3: version of the mod that last wrote this file (old files without it are migrated once).</summary>
+        [JsonProperty("config_version")] public string ConfigVersion = "";
 
         // ---------- Memory ----------
         [JsonProperty("history_turns_in_prompt")] public int HistoryTurnsInPrompt = 12; // messages (player+npc) sent verbatim
@@ -63,7 +65,7 @@ namespace WorldfallAIChat
         [JsonProperty("worldfall_count_talks")] public bool WorldfallCountTalks = false;
         // Adds an option to Worldfall's E-key talk menu that opens this AI chat with the same unit.
         [JsonProperty("worldfall_menu_option")] public bool WorldfallMenuOption = true;
-        [JsonProperty("worldfall_menu_label")] public string WorldfallMenuLabel = "Conversa livre (IA)";
+        [JsonProperty("worldfall_menu_label")] public string WorldfallMenuLabel = "";   // v0.8.3: empty = in the game's language ("Conversa livre (IA)" / "Free talk (AI)")
         [JsonProperty("worldfall_menu_position")] public string WorldfallMenuPosition = "first"; // "first" or "before_goodbye"
 
         // ---------- v6: Worldfall actions from the AI chat ----------
@@ -134,6 +136,11 @@ namespace WorldfallAIChat
         [JsonProperty("avatar_immortal")] public bool AvatarImmortal = true;    // v0.7.9: the Avatar of God cannot be hurt
         [JsonProperty("avatar_star")] public bool AvatarStar = true;            // v0.7.9: the Avatar of God is a favourite (star) while it exists
         [JsonProperty("rumors_per_city")] public int RumorsPerCity = 8;
+        [JsonProperty("knowledge_bubbles")] public bool KnowledgeBubbles = true;   // v0.8.4 EXPERIMENTAL: knowledge bubbles (world/species/culture/kingdom/city/religion/family/self...); false = the unchanged 0.8.3 FACTOS prompt path
+        [JsonProperty("bubbles_max_chars")] public int BubblesMaxChars = 1800;   // v0.8.4: size cap of the bubble block (small local models)
+        [JsonProperty("hear_prayers")] public bool HearPrayers = true;          // v0.8.4: checkbox in the GodBox tab; off = prayers are not announced
+        [JsonProperty("prayer_expire_years")] public int PrayerExpireYears = 2;  // v0.8.4: an unanswered prayer is denied after this many game years
+        [JsonProperty("prayers")] public bool Prayers = true;                   // v0.8.3: devotees of God's religion pray now and then (answer sim/não in the chat)
         [JsonProperty("curse_seconds")] public float CurseSeconds = 600f;
         [JsonProperty("summary_max_chars")] public int SummaryMaxChars = 600;
         /// <summary>v0.8.2-alpha: verbose/diagnostic info lines (classifier, ACTION details, recognition, FACTOS, requests...).
@@ -172,6 +179,8 @@ namespace WorldfallAIChat
 
         public string GetSummaryModel() => string.IsNullOrWhiteSpace(SummaryModel) ? Model : SummaryModel;
 
+        public const string CurrentVersion = "0.8.5";
+
         public static DialogueConfig Load(string folder)
         {
             string path = Path.Combine(folder, "config.json");
@@ -189,6 +198,15 @@ namespace WorldfallAIChat
             bool existed = cfg != null;
             cfg ??= new DialogueConfig();
             cfg.FilePath = path;
+            if (!existed) cfg.ConfigVersion = CurrentVersion;
+            else if (cfg.ConfigVersion != CurrentVersion)
+            {   // v0.8.3: the 0.8.2 defaults were Portuguese-only, never a choice -> follow the game's language now
+                bool was083 = !string.IsNullOrEmpty(cfg.ConfigVersion);
+                string rl = SafetyRules083.MigrateReplyLanguage(cfg.ReplyLanguage, was083);
+                if (rl != cfg.ReplyLanguage) { Main.LogAlways("[GodBox] config: reply_language \"" + cfg.ReplyLanguage + "\" (old default) -> \"" + rl + "\" (follows the game's language)."); cfg.ReplyLanguage = rl; }
+                if (!was083 && cfg.WorldfallMenuLabel == "Conversa livre (IA)") cfg.WorldfallMenuLabel = "";
+                cfg.ConfigVersion = CurrentVersion;
+            }
             cfg.Save(); // creates the file on first run / adds new fields after updates (keeps your values)
             return cfg;
         }

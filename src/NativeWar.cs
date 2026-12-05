@@ -647,7 +647,7 @@ namespace WorldfallAIChat
             try { int na = w.getAttackers().Count(), nd = w.getDefenders().Count(); if (na + nd > 2) res.Changes.Add("alianças entraram: " + na + " reino(s) atacando, " + nd + " defendendo"); } catch { }
             string by = you == null ? "por vontade dos deuses" : "por ordem do rei " + Name(you);
             Announce(npc, you, a, KName(a) + " declarou guerra a " + KName(b) + " (" + by + ")",
-                "GUERRA! " + KName(a) + " declarou guerra a " + KName(b) + (wn != null ? " — \"" + wn + "\"" : ""),
+                GbLang.IsPt ? "GUERRA! " + KName(a) + " declarou guerra a " + KName(b) + (wn != null ? " — \"" + wn + "\"" : "") : "WAR! " + KName(a) + " declared war on " + KName(b) + (wn != null ? " — \"" + wn + "\"" : ""),
                 KName(a) + " declarou guerra a " + KName(b) + " " + by + (wn != null ? " (\"" + wn + "\")" : ""));
         }
 
@@ -676,7 +676,7 @@ namespace WorldfallAIChat
             res.Changes.Add("paz feita entre " + KName(a) + " e " + KName(b) + (wn != null ? " (fim de \"" + wn + "\")" : "") + (aMain && bMain ? "" : "; só o nosso lado saiu da guerra, ela pode continuar entre outros reinos"));
             string by = you == null ? "por vontade dos deuses" : "por ordem do rei " + Name(you);
             Announce(npc, you, a, KName(a) + " fez as pazes com " + KName(b) + " (" + by + ")",
-                "PAZ: " + KName(a) + " e " + KName(b) + (wn != null ? " encerraram a guerra \"" + wn + "\"" : " fizeram as pazes"),
+                GbLang.IsPt ? "PAZ: " + KName(a) + " e " + KName(b) + (wn != null ? " encerraram a guerra \"" + wn + "\"" : " fizeram as pazes") : "PEACE: " + KName(a) + " and " + KName(b) + (wn != null ? " ended the war \"" + wn + "\"" : " made peace"),
                 KName(a) + " fez as pazes com " + KName(b) + " " + by);
         }
 
@@ -743,7 +743,7 @@ namespace WorldfallAIChat
             res.Outcome = res.Changes.Count > 0 && (n > 0 || res.Changes.Count > 1) ? "feito" : "falhou";
             if (res.Outcome == "falhou") { res.Reason = "nenhum guerreiro do reino alcança " + c.name; return; }
             Announce(npc, you, a, KName(a) + " mandou o exército contra " + c.name + " (" + by + ")",
-                "ATAQUE! " + KName(a) + " marcha contra " + c.name + (n > 0 ? " (" + n + " cidade(s) enviam guerreiros)" : ""),
+                GbLang.IsPt ? "ATAQUE! " + KName(a) + " marcha contra " + c.name + (n > 0 ? " (" + n + " cidade(s) enviam guerreiros)" : "") : "ATTACK! " + KName(a) + " marches on " + c.name + (n > 0 ? " (" + n + " city/cities send warriors)" : ""),
                 KName(a) + " mandou o exército contra " + c.name + " " + by + "; " + string.Join("; ", res.Changes));
         }
 
